@@ -1,11 +1,11 @@
 {
   "name": "qoder-cli",
-  "revision": 2,
+  "revision": 3,
   "source": {
-    "client": "Qoder CLI CN and Global 1.1.75 official standalone, default interactive",
-    "runtime": "Bun 1.4.2; Node compatibility 26.3.0; Linux x86_64 (observed in both executables)",
-    "captured": "2026-11-09",
-    "ja4": "t13d1713h1_5b57614c22b0_6a3d802a7139"
+    "client": "Qoder CLI CN and Global 1.1.112 official standalone, default interactive",
+    "runtime": "Bun 1.4.4; Node compatibility 26.3.0; Linux x86_64 (observed in both executables)",
+    "captured": "2026-12-15",
+    "ja4": "t13d1713h1_5b57614c22b0_7f527383e249"
   },
   "tls": {
     "versions": [
@@ -60,6 +60,8 @@
       "0x0501",
       "0x0806",
       "0x0601",
+      "0x0807",
+      "0x0603",
       "0x0201"
     ],
     "extension_order": [

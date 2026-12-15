@@ -19,14 +19,14 @@ so never put credentials in the payload file.
 
 The separately branded CN CLI is distributed by the official installer at
 https://qoder.com.cn/install, whose base is static.qoder.com.cn/qoder-cli-cn.
-Its 1.1.75 manifest at /channels/1.1.75/manifest.json identifies the linux
+Its 1.1.112 manifest at /channels/1.1.112/manifest.json identifies the linux
 amd64 archive qoderclicn-linux-x64.tar.gz with SHA-256
-55d3d947a9e67240677c0847d02252de5210abe2f0bf2debb9bcf58e2b0738cf.
-The global 1.1.75 Linux amd64 standalone archive is independently listed by
+461be61e1f52a30145d648233da13da86c8834c3299545a595f0c3ee5e83715d.
+The global 1.1.112 Linux amd64 standalone archive is independently listed by
 https://qoder.com/install and its versioned manifest at
-https://qoder-ide.oss-accelerate.aliyuncs.com/qodercli/channels/1.1.75/manifest.json;
+https://qoder-ide.oss-accelerate.aliyuncs.com/qodercli/channels/1.1.112/manifest.json;
 its archive SHA-256 is
-6207478eda10efca0e2bea20c57c3c890c0cc82bd79c149be8f8c95931d72637.
+4fa48ca8b40217e02a2f33848d0a4dd3977ad279169f80e06afa93d78da90ef2.
 The --executable option runs the verified CN or global native binary only
 inside the isolated synthetic network namespace; it is not a live probe.
 """
@@ -52,7 +52,7 @@ import termios
 import threading
 import tty
 
-HOSTS = ['api2.qoder.sh', 'openapi.qoder.sh', 'center.qoder.sh', 'qoder.com', 'gateway.qoder.com.cn', 'openapi.qoder.com.cn', 'qoder.cn']
+HOSTS = ['api.qoder.sh', 'api2.qoder.sh', 'openapi.qoder.sh', 'center.qoder.sh', 'qoder.com', 'gateway.qoder.com.cn', 'openapi.qoder.com.cn', 'qoder.cn']
 
 
 class Cursor:
@@ -300,8 +300,8 @@ def inside(args):
     if args.executable:
         with open(args.executable, 'rb') as cli_file:
             digest = hashlib.file_digest(cli_file, 'sha256').hexdigest()
-        known = {('cn', '1.1.75'): '49d6e014df9fb636bf50d2c2ff68d4a42f6952c8de763e3b065ac2312948a17c',
-                 ('global', '1.1.75'): 'f64099d3d9516c4e324df775545c035877551bfd5b4d69650f90422acbcc9289'}
+        known = {('cn', '1.1.112'): '2ec93f2075e88c4fb8f03db4075c434db8bc7abbc13515f6ac206d05c505f95f',
+                 ('global', '1.1.112'): 'b96f874a67b1cff696cbae9656b848598fbcb6d330ab08c7bdeeeedec54e72f4'}
         if known.get((args.site, args.version)) != digest:
             raise ValueError('native executable digest does not match verified official artifact')
         version_env = {'PATH': os.environ['PATH'], 'HOME': str(home), 'XDG_CONFIG_HOME': str(home / 'config'), 'XDG_CACHE_HOME': str(home / 'cache'), 'XDG_DATA_HOME': str(home / 'data')}
@@ -334,6 +334,8 @@ def inside(args):
     ca, key = root / 'ca.pem', root / 'key.pem'
     subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', str(key), '-out', str(ca), '-days', '1', '-subj', '/CN=synthetic Qoder capture', '-addext', 'subjectAltName=' + ','.join('DNS:' + h for h in HOSTS) + ',DNS:localhost,IP:127.0.0.1', '-addext', 'basicConstraints=critical,CA:TRUE'], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    # Capture a full ClientHello on every connection, not a resumed PSK offer.
+    context.num_tickets = 0
     context.load_cert_chain(ca, key)
     context.set_alpn_protocols(['http/1.1'])
     listener = socket.socket()
@@ -377,6 +379,8 @@ def inside(args):
                     'cache-control': {'no-cache', 'no-store', 'max-age=0'},
                     'content-encoding': {'gzip', 'br', 'deflate', 'zstd', 'identity'},
                     'transfer-encoding': {'chunked'},
+                    'x-qoder-region': {'2'},
+                    'cosy-version': {args.version},
                     'accept-language': {'*'}, 'connection': {'keep-alive', 'close'},
                     'content-type': {'application/json', 'application/json; charset=utf-8', 'text/plain', 'text/plain;charset=UTF-8'},
                     'sec-fetch-mode': {'cors'}, 'user-agent': {'undici'}, 'x-model-key': {'auto', 'lite'},
@@ -574,7 +578,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     entry = parser.add_mutually_exclusive_group(required=True)
     entry.add_argument('--package', type=Path, help='extracted official npm package directory (Node entrypoint)')
-    entry.add_argument('--executable', type=Path, help='verified official native Linux amd64 1.1.75 executable')
+    entry.add_argument('--executable', type=Path, help='verified official native Linux amd64 1.1.112 executable')
     parser.add_argument('--site', choices=('cn', 'global'), help='required with --executable; selects the matching native artifact and auth directory')
     parser.add_argument('--version', required=True, help='expected official package or native executable version')
     parser.add_argument('--node', default=shutil.which('node'), help='Node executable for --package only')

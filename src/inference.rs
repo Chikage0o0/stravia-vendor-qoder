@@ -3,14 +3,14 @@ use crate::{PROTOCOL, Region, auth, protocol};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{borrow::Cow, time::Duration};
-use stravia_protocol_codec::accumulator::StreamResponseAccumulator;
-use stravia_protocol_codec::transform::{ProtocolTransform, StreamDecodeStage};
-use stravia_runtime_contract::protocol::ir::response::RESPONSE_HISTORY_GROUP_META;
-use stravia_runtime_contract::protocol::ir::{
+use stravia_protocol_contract::protocol::ir::response::RESPONSE_HISTORY_GROUP_META;
+use stravia_protocol_contract::protocol::ir::{
     AiRequest, CacheTtl, ContentBlock, MediaSource, MessageContent, Role, ToolChoice,
     ToolResultContentKind,
 };
+use stravia_protocol_contract::thinking::{TargetThinkingControl, effort_is_off};
 use stravia_vendor_common::common;
+use stravia_vendor_sdk::codec::{self, CodecError};
 use stravia_vendor_sdk::{
     AiErrorKind, AiStreamDelta, ErrorKind, GuestHost, OperationOutput, PluginError,
     ProviderSnapshot, read_http_body,
@@ -111,14 +111,17 @@ pub(crate) fn execute(
         }
         return Err(error);
     }
-    let mut accumulator = StreamResponseAccumulator::default();
+    let mut accumulator =
+        codec::open_accumulator().map_err(CodecError::into_response_plugin_error)?;
     consume_stream(
         || response.read_body(),
         |deltas| common::emit_deltas(host, &mut accumulator, deltas),
     )?;
-    let complete = accumulator.into_ai_response();
-    host.emit_completed(&complete)?;
-    Ok(OperationOutput::Infer(Box::new(complete)))
+    let complete = accumulator
+        .finish_raw()
+        .map_err(CodecError::into_response_plugin_error)?;
+    host.emit_raw_completed(&complete)?;
+    Ok(OperationOutput::InferRaw(complete))
 }
 
 fn native_id(domain: &[u8], source: &str) -> String {
@@ -165,46 +168,14 @@ fn project_request(request: &AiRequest, supports_vision: bool) -> Result<Value, 
     if let Some(value) = request.generation.max_tokens.filter(|value| *value > 0) {
         parameters.insert("max_tokens".into(), json!(value));
     }
-    // is_enabled 的缺省 false 不是显式禁用；未提供控制时保留 CLI 目录默认。
-    let explicit_mode = matches!(
-        request.reasoning.mode.as_deref(),
-        Some("disabled" | "enabled" | "auto" | "adaptive")
-    );
-    let thinking_enabled = (explicit_mode
-        || request.reasoning.level.is_some()
-        || request.reasoning.budget_tokens.is_some())
-    .then(|| request.reasoning.is_enabled());
-    // 仅 level 的正向激活须等目录接受该 effort，不能为被丢弃的档位新增参数。
-    if let Some(enabled) = thinking_enabled
-        && (explicit_mode
-            || !enabled
-            || request
-                .reasoning
-                .budget_tokens
-                .is_some_and(|budget| budget > 0))
-    {
-        parameters.insert("enable_thinking".into(), json!(enabled));
-    }
-    if let Some(level) = request.reasoning.level {
-        let effort = level.as_str();
-        if !matches!(effort, "minimal" | "off") && thinking_enabled != Some(false) {
-            parameters.insert("qoder_reasoning_effort".into(), json!(effort));
-        }
-    }
-    if thinking_enabled == Some(false) {
-        parameters.insert("reasoning_effort".into(), json!("none"));
-    } else if let Some(budget) = request.reasoning.budget_tokens.filter(|budget| *budget > 0) {
-        parameters.insert("reasoning_budget_tokens".into(), json!(budget));
-        // htt/J8e 从显式预算派生原生 effort；只有调用方显式选择的 level 优先。
-        parameters.entry("reasoning_effort").or_insert_with(|| {
-            json!(match budget {
-                0..=1024 => "low",
-                1025..=8192 => "medium",
-                8193..=24576 => "high",
-                24577..=49152 => "xhigh",
-                _ => "max",
-            })
-        });
+    // 目标映射优先于客户端档位；Hidden 显式阻止回退到客户端或目录默认值。
+    let effort = match &request.reasoning.target_control {
+        Some(TargetThinkingControl::Hidden) => Some(Value::Null),
+        Some(TargetThinkingControl::Effort { value }) => Some(json!(value)),
+        None => request.reasoning.level.map(|level| json!(level.as_str())),
+    };
+    if let Some(effort) = effort {
+        parameters.insert("qoder_reasoning_effort".into(), effort);
     }
     if let Some(choice) = &request.tool_choice {
         let value = match choice {
@@ -748,9 +719,7 @@ fn build_body(
             _ => None,
         })
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    let requested_effort = parameters
-        .remove("qoder_reasoning_effort")
-        .and_then(|value| value.as_str().map(str::to_owned));
+    let requested_effort = parameters.remove("qoder_reasoning_effort");
     let mut messages = parameters.remove("messages").unwrap_or_else(|| json!([]));
     if !messages.is_array() {
         return Err(common::plugin_error(
@@ -818,9 +787,6 @@ fn build_body(
                 | "top_p"
                 | "top_k"
                 | "max_tokens"
-                | "reasoning_effort"
-                | "enable_thinking"
-                | "reasoning_budget_tokens"
                 | "preserve_thinking"
                 | "context_length"
                 | "tool_choice"
@@ -885,68 +851,37 @@ fn build_body(
             .or_else(|| catalog.and_then(|row| row.get("max_output_tokens"))),
     );
     parameters.insert("max_tokens".into(), json!(limit));
-    let selected_effort = requested_effort.or_else(|| {
-        (!parameters.contains_key("reasoning_effort")
-            && parameters.get("enable_thinking").and_then(Value::as_bool) != Some(false))
-        .then(|| {
-            catalog
-                .and_then(|row| row.get("default_effort"))
-                .and_then(Value::as_str)
-                .map(|effort| effort.trim().to_ascii_lowercase())
-                .map(|effort| match effort.as_str() {
-                    "off" | "disabled" => "none".into(),
-                    _ => effort,
-                })
-                .filter(|effort| {
-                    matches!(
-                        effort.as_str(),
-                        "none" | "low" | "medium" | "high" | "xhigh" | "max"
-                    )
-                })
-        })
-        .flatten()
-    });
-    if let Some(effort) = selected_effort {
+    let selected_effort = requested_effort
+        .as_ref()
+        .or_else(|| catalog.and_then(|row| row.get("default_effort")))
+        .and_then(Value::as_str)
+        .map(|value| value.trim().to_ascii_lowercase());
+    if let Some(effort) = selected_effort.as_deref() {
+        let effort = if effort_is_off(effort) || effort == "disabled" {
+            "none"
+        } else {
+            effort
+        };
         let supports_disabled = catalog
             .and_then(|row| row.get("supports_disabled"))
             .and_then(Value::as_bool)
             == Some(true);
         let efforts = catalog.and_then(|row| row.get("efforts"));
-        let has_selector = efforts.is_some_and(Value::is_array) || supports_disabled;
+        let has_selector = efforts.is_some() || supports_disabled;
         let has_outer_provider = catalog.is_some_and(|row| row.contains_key("outer_provider"));
         let supported_effort = efforts.is_some_and(|values| match values {
-            Value::Array(values) => values
-                .iter()
-                .any(|value| value.as_str() == Some(effort.as_str())),
-            Value::Object(values) => values.contains_key(&effort),
+            Value::Array(values) => values.iter().any(|value| value.as_str() == Some(effort)),
+            Value::Object(values) => values.contains_key(effort),
             Value::String(values) => values
                 .split(|c: char| c == ',' || c.is_whitespace())
                 .any(|value| value == effort),
             _ => false,
         }) || effort == "none" && supports_disabled;
-        if !has_outer_provider && !has_selector || supported_effort {
+        if matches!(effort, "none" | "low" | "medium" | "high" | "xhigh" | "max")
+            && (!has_outer_provider && !has_selector || supported_effort)
+        {
             parameters.insert("reasoning_effort".into(), json!(effort));
-        }
-    }
-    // 原生 effort 只在未提供激活控制时决定开关，不能推翻 SDK 的 mode/level/budget 优先级。
-    let enabled = parameters
-        .get("enable_thinking")
-        .and_then(Value::as_bool)
-        .or_else(|| {
-            parameters
-                .get("reasoning_effort")
-                .and_then(Value::as_str)
-                .map(|effort| effort != "none")
-        });
-    if let Some(enabled) = enabled {
-        parameters.insert("enable_thinking".into(), json!(enabled));
-        if !enabled {
-            parameters.remove("reasoning_budget_tokens");
-            if parameters.get("reasoning_effort").and_then(Value::as_str) != Some("none") {
-                parameters.insert("reasoning_effort".into(), json!("none"));
-            }
-        } else if parameters.get("reasoning_effort").and_then(Value::as_str) == Some("none") {
-            parameters.remove("reasoning_effort");
+            parameters.insert("enable_thinking".into(), json!(effort != "none"));
         }
     }
     let reasoning = object.get("is_reasoning").and_then(Value::as_bool) == Some(true)
@@ -1069,15 +1004,15 @@ fn stream_error() -> PluginError {
 
 struct StreamInterpreter {
     frames: SseFrames,
-    decoder: StreamDecodeStage,
+    decoder: codec::StreamDecoder,
 }
 impl StreamInterpreter {
     fn new() -> Result<Self, PluginError> {
+        stravia_vendor_common::ensure_native_platform();
         Ok(Self {
             frames: SseFrames::default(),
-            decoder: ProtocolTransform::global()
-                .decode_stream(common::endpoint(PROTOCOL)?)
-                .map_err(common::map_response_transform_error)?,
+            decoder: codec::open_stream_decoder(PROTOCOL, None)
+                .map_err(CodecError::into_response_plugin_error)?,
         })
     }
     fn push(&mut self, bytes: &[u8]) -> Result<Vec<AiStreamDelta>, PluginError> {
@@ -1085,7 +1020,7 @@ impl StreamInterpreter {
         let mut deltas = self
             .decoder
             .decode_chunk(&normalized)
-            .map_err(common::map_response_transform_error)?;
+            .map_err(CodecError::into_response_plugin_error)?;
         redact_errors(&mut deltas);
         Ok(deltas)
     }
@@ -1100,7 +1035,7 @@ impl StreamInterpreter {
         let mut deltas = self
             .decoder
             .finish()
-            .map_err(common::map_response_transform_error)?;
+            .map_err(CodecError::into_response_plugin_error)?;
         redact_errors(&mut deltas);
         Ok(deltas)
     }
@@ -1370,6 +1305,10 @@ fn contains_login_marker(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use stravia_protocol_codec::accumulator::StreamResponseAccumulator;
+    use stravia_protocol_codec::transform::ProtocolTransform;
+    use stravia_protocol_contract::thinking::ThinkingLevel;
+
     fn envelope(inner: Value) -> Vec<u8> {
         format!(
             "data: {}\n\n",
@@ -1588,7 +1527,7 @@ mod tests {
     #[test]
     fn unsupported_effort_does_not_add_an_activation_override() {
         let mut request = AiRequest::new("remote", vec![]);
-        request.reasoning.level = Some(stravia_runtime_contract::thinking::ThinkingLevel::High);
+        request.reasoning.level = Some(ThinkingLevel::High);
         let config = json!({"is_reasoning":true,"efforts":["low"]});
         let body = build_body(
             project_request(&request, false).unwrap(),
@@ -1633,58 +1572,20 @@ mod tests {
     }
 
     #[test]
-    fn disabled_mode_overrides_positive_reasoning_budget() {
-        let mut request = AiRequest::new("remote", vec![]);
-        request.reasoning.mode = Some("disabled".into());
-        request.reasoning.budget_tokens = Some(1024);
-        let config = json!({"is_reasoning":true,"default_effort":"medium"});
-        let body = build_body(
-            project_request(&request, false).unwrap(),
-            "remote",
-            "system",
-            "host-session",
-            Region::Global,
-            Some(&config),
-        )
-        .unwrap();
-        assert_eq!(
-            body["parameters"],
-            json!({"max_tokens":32000,"enable_thinking":false,"reasoning_effort":"none"})
-        );
-        assert_eq!(body["model_config"]["is_reasoning"], json!(false));
-    }
-
-    #[test]
-    fn disabled_mode_overrides_supported_high_effort() {
-        let mut request = AiRequest::new("remote", vec![]);
-        request.reasoning.mode = Some("disabled".into());
-        request.reasoning.level = Some(stravia_runtime_contract::thinking::ThinkingLevel::High);
-        let config =
-            json!({"is_reasoning":true,"default_effort":"medium","efforts":["medium","high"]});
-        let body = build_body(
-            project_request(&request, false).unwrap(),
-            "remote",
-            "system",
-            "host-session",
-            Region::Global,
-            Some(&config),
-        )
-        .unwrap();
-        assert_eq!(
-            body["parameters"],
-            json!({"max_tokens":32000,"enable_thinking":false,"reasoning_effort":"none"})
-        );
-        assert_eq!(body["model_config"]["is_reasoning"], json!(false));
-    }
-
-    #[test]
-    fn enabled_modes_override_off_level_and_zero_budget() {
-        for mode in ["enabled", "auto", "adaptive"] {
+    fn mapped_effort_overrides_client_level_and_catalog_default() {
+        let config = json!({"is_reasoning":true,"default_effort":"medium","efforts":["none","low","medium","high"]});
+        for (level, target, expected) in [
+            (Some(ThinkingLevel::High), Some("off"), "none"),
+            (Some(ThinkingLevel::Off), Some("low"), "low"),
+            (Some(ThinkingLevel::Off), None, "none"),
+            (Some(ThinkingLevel::High), None, "high"),
+            (None, None, "medium"),
+        ] {
             let mut request = AiRequest::new("remote", vec![]);
-            request.reasoning.mode = Some(mode.into());
-            request.reasoning.level = Some(stravia_runtime_contract::thinking::ThinkingLevel::Off);
-            request.reasoning.budget_tokens = Some(0);
-            let config = json!({"is_reasoning":true,"default_effort":"medium","efforts":["none","medium"],"supports_disabled":true});
+            request.reasoning.level = level;
+            request.reasoning.target_control = target.map(|value| TargetThinkingControl::Effort {
+                value: value.into(),
+            });
             let body = build_body(
                 project_request(&request, false).unwrap(),
                 "remote",
@@ -1694,77 +1595,30 @@ mod tests {
                 Some(&config),
             )
             .unwrap();
+            let enabled = expected != "none";
             assert_eq!(
                 body["parameters"],
-                json!({"max_tokens":32000,"enable_thinking":true,"reasoning_effort":"medium"})
+                json!({"max_tokens":32000,"enable_thinking":enabled,"reasoning_effort":expected})
             );
-            assert_eq!(body["model_config"]["is_reasoning"], json!(true));
+            assert_eq!(body["model_config"]["is_reasoning"], enabled);
         }
     }
 
     #[test]
-    fn unspecified_reasoning_keeps_catalog_default_effort() {
-        for mode in [None, Some("unknown".into())] {
-            let mut request = AiRequest::new("remote", vec![]);
-            request.reasoning.mode = mode;
-            let config =
-                json!({"is_reasoning":true,"default_effort":"medium","efforts":["medium"]});
-            let body = build_body(
-                project_request(&request, false).unwrap(),
-                "remote",
-                "system",
-                "host-session",
-                Region::Global,
-                Some(&config),
-            )
-            .unwrap();
-            assert_eq!(
-                body["parameters"],
-                json!({"max_tokens":32000,"enable_thinking":true,"reasoning_effort":"medium"})
-            );
-            assert_eq!(body["model_config"]["is_reasoning"], json!(true));
-        }
-    }
-
-    #[test]
-    fn reasoning_effort_controls_thinking_and_budget() {
-        let config = json!({"key":"remote","source":"system","is_reasoning":true});
-        let off = build_body(
-            json!({"messages":[],"reasoning_effort":"none","reasoning_budget_tokens":100}),
+    fn hidden_effort_does_not_reintroduce_client_or_catalog_controls() {
+        let mut request = AiRequest::new("remote", vec![]);
+        request.reasoning.level = Some(ThinkingLevel::High);
+        request.reasoning.target_control = Some(TargetThinkingControl::Hidden);
+        let body = build_body(
+            project_request(&request, false).unwrap(),
             "remote",
             "system",
             "host-session",
             Region::Global,
-            Some(&config),
+            Some(&json!({"is_reasoning":true,"default_effort":"medium"})),
         )
         .unwrap();
-        assert_eq!(
-            off.pointer("/parameters/enable_thinking"),
-            Some(&json!(false))
-        );
-        assert!(off.pointer("/parameters/reasoning_budget_tokens").is_none());
-        assert_eq!(
-            off.pointer("/model_config/is_reasoning"),
-            Some(&json!(false))
-        );
-        let on = build_body(
-            json!({"messages":[],"reasoning_effort":"high","reasoning_budget_tokens":100}),
-            "remote",
-            "system",
-            "host-session",
-            Region::Global,
-            Some(&config),
-        )
-        .unwrap();
-        assert_eq!(
-            on.pointer("/parameters/enable_thinking"),
-            Some(&json!(true))
-        );
-        assert_eq!(on.pointer("/model_config/is_reasoning"), Some(&json!(true)));
-        assert_eq!(
-            on.pointer("/parameters/reasoning_budget_tokens"),
-            Some(&json!(100))
-        );
+        assert_eq!(body["parameters"], json!({"max_tokens":32000}));
     }
 
     #[test]

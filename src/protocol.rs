@@ -18,7 +18,7 @@ use zeroize::Zeroizing;
 
 use crate::Region;
 
-pub(crate) const CLI_VERSION: &str = "1.1.75";
+pub(crate) const CLI_VERSION: &str = "1.1.112";
 const MACHINE_OS_VALUES: [&str; 6] = [
     "x86_64_win32",
     "aarch64_win32",
@@ -407,13 +407,19 @@ pub(crate) fn start_http(
 ) -> Result<net::HttpResponse, PluginError> {
     // 官方 standalone 的 Bun Fetch 先排序业务字段，再追加运行时生成字段。
     // npm/Node 的 Undici 顺序及浏览器默认字段不适用于这个入口。
-    add_default_header(&mut request.headers, "Connection", "keep-alive");
+    let inference = request.headers.get("Accept") == Some(b"text/event-stream".as_slice());
+    if inference {
+        add_default_header(&mut request.headers, "Connection", "keep-alive");
+    }
     let mut fields = std::mem::take(&mut request.headers).into_vec();
     fields.sort_unstable_by(|left, right| left.name.cmp(&right.name));
     for field in fields {
         request.headers.append(field.name, field.bytes);
     }
-    add_default_header(&mut request.headers, "User-Agent", "Bun/1.4.2");
+    if !inference {
+        add_default_header(&mut request.headers, "Connection", "keep-alive");
+    }
+    add_default_header(&mut request.headers, "User-Agent", "Bun/1.4.4");
     if request.headers.get("Host").is_none() {
         request.headers.slot("Host");
     }
@@ -583,11 +589,18 @@ fn prepare_at(
         ("Cosy-Date".into(), date),
         ("Cosy-Key".into(), identity.key.clone()),
         ("Cosy-MachineId".into(), identity.machine_id.clone()),
+        // 官方 1.1.112 认证 WASM（prepareInferRequest 与 prepareRequest）均默认写入
+        // 机器 UUID 令牌与类型 5；原生 SGSDK UMID 不可用或禁用时，JS 管线保留该回退值。
+        ("Cosy-MachineToken".into(), identity.machine_id.clone()),
+        ("Cosy-MachineType".into(), "5".into()),
         ("Cosy-Scene".into(), "assistant".into()),
         ("Cosy-User".into(), identity.uid.clone()),
         ("Cosy-Version".into(), client_version.into()),
         ("Login-Version".into(), "v2".into()),
     ];
+    if region == Region::Global && (inference || signed_path == "/api/v2/model/list") {
+        headers.push(("X-Qoder-Region".into(), "2".into()));
+    }
     if !identity.organization_id.is_empty() {
         headers.push((
             "Cosy-Organization-Id".into(),
@@ -602,8 +615,6 @@ fn prepare_at(
     }
     if inference {
         headers.insert(2, ("Cache-Control".into(), "no-cache".into()));
-        // 官方 CLI JS 仅在真实 UMID 可用时保留机器令牌及类型；
-        // 原生 HTTP 不伪造 UMID，因此省略 WASM 默认生成的这两个头。
         if let Some(key) = model_key.filter(|key| !key.is_empty()) {
             headers.push(("X-Model-Key".into(), key.to_owned()));
             if let Some(source) = model_source {
@@ -611,7 +622,7 @@ fn prepare_at(
             }
         }
     } else {
-        // 认证 GET 的签名器本身按该顺序提供 identity 和机器字段。
+        // 认证 GET 的签名器本身按该顺序提供 identity 和客户端 IP 字段。
         if method == "GET" {
             headers.insert(1, ("Accept-Encoding".into(), "identity".into()));
         }
@@ -623,15 +634,6 @@ fn prepare_at(
             client_type,
             ("Cosy-ClientIp".into(), identity.machine_id.clone()),
         );
-        let machine = headers
-            .iter()
-            .position(|(name, _)| name == "Cosy-MachineId")
-            .expect("signed machine id");
-        headers.insert(
-            machine + 1,
-            ("Cosy-MachineToken".into(), identity.machine_id.clone()),
-        );
-        headers.insert(machine + 2, ("Cosy-MachineType".into(), "5".into()));
     }
     let origin = if signed_path == "/api/v2/config/getDataPolicy" {
         region.center_origin()
@@ -802,10 +804,19 @@ mod tests {
         assert_eq!(infer.body, b"$kwm");
         assert_eq!(
             model.url,
-            "https://api2.qoder.sh/algo/api/v2/model/list?Encode=1"
+            "https://api.qoder.sh/algo/api/v2/model/list?Encode=1"
         );
-        assert!(header(&infer, "Cosy-MachineToken").is_none());
-        assert!(header(&infer, "Cosy-MachineType").is_none());
+        assert_eq!(
+            header(&infer, "Cosy-MachineToken"),
+            Some("00000000-0000-4000-8000-000000000000")
+        );
+        assert_eq!(header(&infer, "Cosy-MachineType"), Some("5"));
+        assert!(header(&infer, "Cosy-MachineCode").is_none());
+        assert_eq!(
+            header(&model, "Cosy-MachineToken"),
+            Some("00000000-0000-4000-8000-000000000000")
+        );
+        assert_eq!(header(&model, "Cosy-MachineType"), Some("5"));
     }
 
     #[test]

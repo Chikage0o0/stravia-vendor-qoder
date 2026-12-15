@@ -23,7 +23,9 @@
 | channel | 推理与模型目录 | OpenAPI（登录、刷新、额度） | 数据政策中心 | 浏览器授权 |
 |---|---|---|---|---|
 | `cn` | `https://gateway.qoder.com.cn` | `https://openapi.qoder.com.cn` | `https://gateway.qoder.com.cn` | `https://qoder.cn` |
-| `global` | `https://api2.qoder.sh` | `https://openapi.qoder.sh` | `https://center.qoder.sh` | `https://qoder.com` |
+| `global` | `https://api.qoder.sh` | `https://openapi.qoder.sh` | `https://center.qoder.sh` | `https://qoder.com` |
+
+> **Global 升级必读**：在连接设置中把 Base URL 从 `https://api2.qoder.sh` 手动改为 `https://api.qoder.sh`，保持 `global` 通道并重新检查连接。旧地址在出站前拒绝，不会自动转发。CN 无需修改。
 
 连接的 Base URL 使用表中的推理 origin，不附加 `/algo` 或 API 路径，也不接受任意地址覆盖。插件声明的额外网络 origin 仅用于实际 OpenAPI 和数据政策 HTTP 请求；浏览器授权网址不是插件的 HTTP 出站请求。
 
@@ -31,7 +33,7 @@
 
 ## 安装与使用
 
-1. 安装支持插件市场 v2、且支持插件声明并编译专属出站形状 `plugin:qoder-cli` 的配套 Stravia 宿主；旧宿主不认识该形状，不会回退至内建形状。升级宿主后必须重新安装组件。
+1. 安装支持插件市场 v2、插件出站形状 `plugin:qoder-cli` 及 Vendor `1.0.0`、Net `1.1.0`、State `1.1.0`、Codec `1.0.0` 和 Platform `2.0.0` 的 Stravia 宿主。升级宿主后必须重新安装组件。
 2. 在供应商插件页面添加来源 `https://github.com/Chikage0o0/stravia-vendor-qoder`，核对来源公钥的完整指纹后确认信任，再预览并安装 Qoder。可从 [Releases](https://github.com/Chikage0o0/stravia-vendor-qoder/releases) 下载 `.wasm.zst` 本地导入；本地导入仍为 unverified，不会自动建立受信任的市场来源。0.3.0 起使用插件市场 v2 签名目录；此前 Releases 的组件使用其各自的宿主契约，不能替代当前构建。
 3. 新建 **Qoder** 供应商连接，选择 `cn` 或 `global`。
 4. 发起浏览器授权，打开返回的网址完成账户选择；超过 5 分钟需重新发起。
@@ -41,14 +43,14 @@
 
 ### 构建与发布插件目录
 
-需要 Python 3.11+、Task、Minisign、Rust 和 `wasm32-wasip2`。SDK 依赖由 `Cargo.toml` 的 git tag 固定，无需相邻 checkout；v2 目录工具 `stravia-tools plugin-catalog` 须取自同一 Platform tag（或包含该工具、与 `Cargo.lock` 相容的 checkout）。已有的宿主工具二进制也可通过绝对路径直接使用，无需在此仓库复制发布实现。
+需要 Python 3.11+、Task、Minisign、Rust 和 `wasm32-wasip2`。SDK 依赖由 `Cargo.toml` 的 git rev 固定，无需相邻 checkout；v2 目录工具 `stravia-tools plugin-catalog` 须取自同一 Platform 提交。已有的宿主工具二进制也可通过绝对路径直接使用，无需在此仓库复制发布实现。
 
 本地示例（使用独立测试密钥；不要把密钥或密码放进仓库）：
 
 ```bash
 export STRAVIA_TOOLS=/absolute/path/to/stravia-tools
-export HOST_VERSION_REQ='>=0.7.0' # 示例值；发布前须由维护者评估兼容范围
-export REPOSITORY_ID=1403877632 RELEASE_TAG=v0.3.0
+export HOST_VERSION_REQ='>=0.7.20, <0.8.0' # 示例值；发布前须由维护者评估兼容范围
+export REPOSITORY_ID=1403877632 RELEASE_TAG=v0.4.0
 export PUBLISHED_AT=2026-11-10T00:00:00Z
 export PLUGIN_SIGNING_KEY_FILE=/secure/test-minisign.key
 export PLUGIN_PUBLIC_KEY_FILE=/secure/test-minisign.pub
@@ -56,9 +58,9 @@ export PLUGIN_SIGNING_PASSWORD='<test password>'
 task dist
 ```
 
-`task dist` 构建组件，使用共享工具读取真实 descriptor、生成并回环验证 level-19 单 frame Zstd 和 v2 目录，然后用独立 Minisign 密钥签名并验签，核对压缩资产大小和摘要。输出为 `dist/stravia-vendor-qoder-v0.3.0.wasm.zst`、`stravia-plugin-catalog.json`、`.json.minisig`、`stravia-plugin-catalog.pub` 和三个许可证文件；不发布原始 `.wasm` 或 `SHA256SUMS`。成功验签后，脚本清理旧入口生成的 `dist/stravia-vendor-qoder-v*.wasm` 和 `dist/SHA256SUMS`，其余用户文件保留。发布时 tag 必须与 Cargo 版本一致，时间必须为 RFC 3339，宿主范围必须由维护者明确评估。
+`task dist` 构建组件，使用共享工具读取真实 descriptor、生成并回环验证 level-19 单 frame Zstd 和 v2 目录，然后用独立 Minisign 密钥签名并验签，核对压缩资产大小和摘要。输出为 `dist/stravia-vendor-qoder-v0.4.0.wasm.zst`、`stravia-plugin-catalog.json`、`.json.minisig`、`stravia-plugin-catalog.pub` 和三个许可证文件；不发布原始 `.wasm` 或 `SHA256SUMS`。成功验签后，脚本清理旧入口生成的 `dist/stravia-vendor-qoder-v*.wasm` 和 `dist/SHA256SUMS`，其余用户文件保留。发布时 tag 必须与 Cargo 版本一致，时间必须为 RFC 3339，宿主范围必须由维护者明确评估。
 
-GitHub 发布前须配置 repository variables `HOST_VERSION_REQ`、`STRAVIA_PLUGIN_CATALOG_PUBLIC_KEY`（完整公钥文本），以及 secrets `STRAVIA_PLUGIN_CATALOG_SIGNING_KEY`（配对的加密私钥文本）、`STRAVIA_PLUGIN_CATALOG_SIGNING_PASSWORD`。插件目录密钥独立于 Desktop updater；生产密钥在受控离线环境生成和保管，勿使用测试密钥。工作流按 tag checkout 本仓库，并按 `Cargo.toml` 固定的 Platform tag checkout 主仓库，构建共享工具和组件、运行现有测试、生成并验签目录，以明确文件清单创建 draft；下载并核对实际资产和签名后才公开。已有同 tag Release 不覆盖，失败保留 draft 供人工处理。历史 Release 不补造目录或签名。
+GitHub 发布前须配置 repository variables `HOST_VERSION_REQ`、`STRAVIA_PLUGIN_CATALOG_PUBLIC_KEY`（完整公钥文本），以及 secrets `STRAVIA_PLUGIN_CATALOG_SIGNING_KEY`（配对的加密私钥文本）、`STRAVIA_PLUGIN_CATALOG_SIGNING_PASSWORD`。插件目录密钥独立于 Desktop updater；生产密钥在受控离线环境生成和保管，勿使用测试密钥。工作流按 tag checkout 本仓库，并按 `Cargo.toml` 固定的 Platform 提交 checkout 主仓库，构建共享工具和组件、运行现有测试、生成并验签目录，以明确文件清单创建 draft；下载并核对实际资产和签名后才公开。已有同 tag Release 不覆盖，失败保留 draft 供人工处理。历史 Release 不补造目录或签名。
 
 例如，使用 Stravia 默认统一入口：
 
@@ -83,22 +85,24 @@ python3 scripts/vendor_alignment.py \
 # 明确确认产生上游请求及可能消耗额度后，才添加 --allow-live；推理可另加 --scenario infer --model MODEL_ID。
 ```
 
-脚本从 `Cargo.toml` 读取 Stravia 依赖固定的 git tag（当前 v0.7.0），首次运行时稀疏浅克隆该 tag 的共享 harness 到 `target/host-<tag>/`，之后复用；不需要本地 `StraviaPlatform/` checkout。`--allow-live` 还须用 `--runner` 或 `STRAVIA_ALIGNMENT_RUNNER` 指定由同一 tag 宿主源码预先构建的 Core 单元测试可执行文件。组件默认 `target/wasm32-wasip2/release/stravia_vendor_qoder.wasm`，可用 `--component` 指定其他构建产物。场景可重复指定 `infer`、`media-image`、`discover`、`allowance`；是否支持以插件及上游实际结果为准。不带 `--allow-live` 只读清单、不联网；真实执行使用数据目录已有连接，不通过 CLI 登录、刷新或撤销凭据。报告中的请求一致性与真实上游业务成功应分别判断，认证通过、合成应答和 401 都不能证明真实推理成功。应将报告写入私有目录，并核对共享 harness 的实际输出边界。
+脚本从 `Cargo.toml` 读取 Stravia 依赖固定的 git rev，首次运行时仅拉取该提交 的共享 harness 到 `target/host-<rev>/`，之后复用；不需要本地 `StraviaPlatform/` checkout。`--allow-live` 还须用 `--runner` 或 `STRAVIA_ALIGNMENT_RUNNER` 指定由同一提交的宿主源码预先构建的 Core 单元测试可执行文件。组件默认 `target/wasm32-wasip2/release/stravia_vendor_qoder.wasm`，可用 `--component` 指定其他构建产物。场景可重复指定 `infer`、`media-image`、`discover`、`allowance`；是否支持以插件及上游实际结果为准。不带 `--allow-live` 仅在本地读取清单，不调用上游；真实执行使用数据目录已有连接，不通过 CLI 登录、刷新或撤销凭据。报告中的请求一致性与真实上游业务成功应分别判断，认证通过、合成应答和 401 都不能证明真实推理成功。应将报告写入私有目录，并核对共享 harness 的实际输出边界。
 
 ### 官方 CLI 隔离捕获
 
-使用 Linux 交互终端，需 `unshare`、`mount`、`ip`、`openssl` 和可用的 user/mount/network namespace。官方默认安装路径提供原生 standalone，和 npm 包在 Node 中运行是不同入口，不应混为同一指纹。下面使用官方 1.1.75 Linux amd64 发行物；脚本对提取后的可执行文件校验版本及固定 SHA-256，并要求 `--site` 与发行物一致：
+2026-12-15 核对两地默认安装入口：[CN 最新清单](https://static.qoder.com.cn/qoder-cli-cn/channels/manifest.json)与 [Global 最新清单](https://qoder-ide.oss-accelerate.aliyuncs.com/qodercli/channels/manifest.json) 均指向 2026-12-14 发布的 `1.1.112`，Linux amd64 归档摘要与版本清单一致。
 
-- CN：官方[安装脚本](https://qoder.com.cn/install)指向 `https://static.qoder.com.cn/qoder-cli-cn`；[1.1.75 manifest](https://static.qoder.com.cn/qoder-cli-cn/channels/1.1.75/manifest.json) 中 `qoderclicn-linux-x64.tar.gz` 的 SHA-256 为 `55d3d947a9e67240677c0847d02252de5210abe2f0bf2debb9bcf58e2b0738cf`；提取出的 `qoderclicn` 为 `49d6e014df9fb636bf50d2c2ff68d4a42f6952c8de763e3b065ac2312948a17c`。
-- Global：官方[安装脚本](https://qoder.com/install)指向 `https://qoder-ide.oss-accelerate.aliyuncs.com/qodercli`；[1.1.75 manifest](https://qoder-ide.oss-accelerate.aliyuncs.com/qodercli/channels/1.1.75/manifest.json) 中 `qodercli-linux-x64.tar.gz` 的 SHA-256 为 `6207478eda10efca0e2bea20c57c3c890c0cc82bd79c149be8f8c95931d72637`；提取出的 `qodercli` 为 `f64099d3d9516c4e324df775545c035877551bfd5b4d69650f90422acbcc9289`。
+使用 Linux 交互终端，需 `unshare`、`mount`、`ip`、`openssl` 和可用的 user/mount/network namespace。官方默认安装路径提供原生 standalone，和 npm 包在 Node 中运行是不同入口，不应混为同一指纹。下面使用官方 1.1.112 Linux amd64 发行物；脚本对提取后的可执行文件校验版本及固定 SHA-256，并要求 `--site` 与发行物一致：
+
+- CN：官方[安装脚本](https://qoder.com.cn/install)指向 `https://static.qoder.com.cn/qoder-cli-cn`；[1.1.112 manifest](https://static.qoder.com.cn/qoder-cli-cn/channels/1.1.112/manifest.json) 中 `qoderclicn-linux-x64.tar.gz` 的 SHA-256 为 `461be61e1f52a30145d648233da13da86c8834c3299545a595f0c3ee5e83715d`；提取出的 `qoderclicn` 为 `2ec93f2075e88c4fb8f03db4075c434db8bc7abbc13515f6ac206d05c505f95f`。
+- Global：官方[安装脚本](https://qoder.com/install)指向 `https://qoder-ide.oss-accelerate.aliyuncs.com/qodercli`；[1.1.112 manifest](https://qoder-ide.oss-accelerate.aliyuncs.com/qodercli/channels/1.1.112/manifest.json) 中 `qodercli-linux-x64.tar.gz` 的 SHA-256 为 `4fa48ca8b40217e02a2f33848d0a4dd3977ad279169f80e06afa93d78da90ef2`；提取出的 `qodercli` 为 `b96f874a67b1cff696cbae9656b848598fbcb6d330ab08c7bdeeeedec54e72f4`。
 
 ```sh
 # 从相应官方 manifest 下载并校验压缩包、提取后，二选一：
 python3 scripts/capture_official_cli.py --executable /path/to/qoderclicn \
-  --site cn --version 1.1.75 --no-refresh-fixture --temp-parent /dev/shm \
+  --site cn --version 1.1.112 --no-refresh-fixture --temp-parent /dev/shm \
   --output /private/qoder-cn-summary.json
 python3 scripts/capture_official_cli.py --executable /path/to/qodercli \
-  --site global --version 1.1.75 --no-refresh-fixture --temp-parent /dev/shm \
+  --site global --version 1.1.112 --no-refresh-fixture --temp-parent /dev/shm \
   --output /private/qoder-global-summary.json
 # npm 包的不同 Node 入口仍可单独观察：
 python3 scripts/capture_official_cli.py --package /path/to/extracted/package \
@@ -128,7 +132,7 @@ CN 和 global native 的一次合成交互各观察到主请求、标题和建�
 | `machine_os` | 配置的客户端平台枚举：`x86_64_win32`、`aarch64_win32`、`x86_64_linux`、`aarch64_linux`、`x86_64_darwin`、`aarch64_darwin`。默认 `x86_64_win32`，不是自动探测结果。 |
 | `machine_hostname` | 可选客户端名称。留空时使用 `DESKTOP-` 加持久化机器 UUID 的 SHA-256 前 7 位大写十六进制字符。自定义值按 CLI 的 ASCII / IDNA / 哈希规则规范化，出站最长 96 个 ASCII 字符；拒绝非字符串、CR/LF 和超过 4096 UTF-8 字节的输入。 |
 
-这些字段是可覆盖的合成客户端身份，不是实际硬件信息。签名的模型目录、数据政策和推理请求带 `Cosy-MachineOS`，仅推理请求带 `Cosy-MachineHostname`。插件不读取真实 hostname、MAC、机器 ID 或架构，也不生成真实 UMID。无 UMID 的推理请求省略 `Cosy-MachineToken` / `Cosy-MachineType`；模型目录和政策签名 GET 则保留官方回退语义：机器 UUID 用作 `Cosy-MachineToken` / `Cosy-ClientIp`，`Cosy-MachineType` 为 `5`。这不是采集到的硬件令牌或 IP。
+这些字段是可覆盖的合成客户端身份，不是实际硬件信息。签名的模型目录、数据政策和推理请求带 `Cosy-MachineOS`，仅推理请求带 `Cosy-MachineHostname`。插件不读取真实 hostname、MAC、机器 ID 或架构，也不运行闭源原生 SGSDK UMID 采集程序或发送 `Cosy-MachineCode`。与官方 CLI `1.1.112` 在无 UMID 时的 WASM 签名回退语义一致，推理、模型目录和政策签名请求均以持久化机器 UUID 作为 `Cosy-MachineToken`，`Cosy-MachineType` 为 `5`（签名 GET 另带 `Cosy-ClientIp` 为机器 UUID）。这不是采集到的硬件令牌或 IP。
 
 模型同步返回账号的可用 `assistant` 场景目录，不再提供连接级模型 ID 筛选；需要补充模型时，可在供应商的“可用模型”页面手动添加。模型发现不发起推理，也不根据余额猜测模型是否免费。宿主提供的管理员静态模型 ID 列表可覆盖远端发现；该列表只接受字符串 ID，相关可用性仍由上游决定。
 
@@ -142,7 +146,7 @@ CN 和 global native 的一次合成交互各观察到主请求、标题和建�
 
 ### 会话与请求 ID 契约
 
-核对对象为官方 CLI `1.1.75`（插件固定版本）与 `1.1.76`；两者 ID 构造点（请求构造器、重试重生成、业务上下文）逐字相同，仅混淆名不同。npm 官方注册表当前 `latest` 为 [`1.1.85`](https://registry.npmjs.org/@qoder-ai/qodercli/latest)，本插件未宣称与该版本协议完全一致。官方所核对版本的 ID 使用 `node:crypto.randomUUID()`，即小写、带横线、36 字符的 UUIDv4；CLI 对会话 ID 的校验（`--session-id`、分叉目标）只要求 `8-4-4-4-12` 十六进制，不限定版本，也不区分大小写。
+核对对象为官方 CLI `1.1.75`（历史样本）与 `1.1.76`；两者 ID 构造点（请求构造器、重试重生成、业务上下文）逐字相同，仅混淆名不同。历史核对版本的 ID 使用 `node:crypto.randomUUID()`，即小写、带横线、36 字符的 UUIDv4；CLI 对会话 ID 的校验（`--session-id`、分叉目标）只要求 `8-4-4-4-12` 十六进制，不限定版本，也不区分大小写。
 
 | 字段 | 官方生命周期 | 插件来源与行为 |
 |---|---|---|
@@ -173,24 +177,26 @@ SHA-256(b"qoder-prompt-v1\0" || user_prompt_id 的完整 UTF-8 字节)
 
 依据官方 CLI `1.1.75` 的完整正常链 `bg → u3e/BKl → XQA → Sft → HYi → hVl/IVl → E6n → sendRemoteChatAsk` 逐字段生成请求，不把入口请求或模型目录对象整体复制到上游：
 
-- `parameters` 仅允许 `temperature`、`top_p`、`top_k`、`max_tokens`、`reasoning_effort`、`enable_thinking`、`reasoning_budget_tokens`、`preserve_thinking`、`context_length`、`tool_choice`。许可不代表当前 canonical IR 能表达每一项；现有入口映射 generation、reasoning、Anthropic `top_k` 和工具选择，保留既有输出上限及思考开关规则。
+- `parameters` 仅允许 `temperature`、`top_p`、`top_k`、`max_tokens`、`reasoning_effort`、`enable_thinking`、`preserve_thinking`、`context_length`、`tool_choice`。许可不代表当前 canonical IR 能表达每一项；现有入口映射 generation、reasoning、Anthropic `top_k` 和工具选择，保留既有输出上限及思考开关规则。
 - `seed`、`stop`、`presence_penalty`、`frequency_penalty`、`response_format`、并行工具控制、其他协议扩展及工具声明的 `strict` / `cache_control` / `meta` 静默忽略。工具参数 JSON Schema、调用参数和 JSON 工具结果属于用户负载，不按字段名递归过滤；例如 schema 中名为 `seed` 的属性仍完整保留。
 - 文本缓存断点映射为 CLI 的 `cache_control`；非自动尾断点的显式一小时提示保留 `ttl: "1h"`，自动尾断点覆盖为无 TTL 的 `{"type":"ephemeral"}`。不发送 canonical 的 `breakpoint_priority`。工具结果文本仅投影 `type` / `text`，图片仅投影 `type` / `image_url.url`，不复制额外字段。
-- 思考激活遵循 SDK 的 `mode → level → budget_tokens` 优先级；显式禁用不会被预算重新启用，全部未指定时保留目录默认。档位先按模型支持列表筛选，不为被丢弃的档位额外发送激活参数。`temperature` / `top_p` 的零值保留，`top_k=0` 省略。
+- 思考档位优先使用宿主为当前目标映射的 `target_control`，其次是客户端 `level`，均未指定时保留目录默认。`Hidden` 不发送思考控制；不为模型不支持的档位额外发送激活参数。`temperature` / `top_p` 的零值保留，`top_k=0` 省略。
 - 所有客户端请求头静默忽略，包括与原生签名、身份、模型头同名的头。出站头只由协议构造器、已验证凭据及配置的客户端身份生成；不会让客户端覆盖 `Authorization` 或 `Cosy-*`。
 
 签名推理请求的显式请求头集合为：
 
 | 类别 | 请求头 |
 |---|---|
-| 传输 | `Accept`、`Content-Type`、`Cache-Control`、`Connection`、`User-Agent: Bun/1.4.2`；不附加 Node/Undici 的 `Accept-Language` 或 `Sec-Fetch-Mode` |
+| 传输 | `Accept`、`Content-Type`、`Cache-Control`、`Connection`、`User-Agent: Bun/1.4.4`；不附加 Node/Undici 的 `Accept-Language` 或 `Sec-Fetch-Mode` |
 | 签名 | `Authorization`、`Cosy-Date`、`Cosy-Key`、`Login-Version` |
-| CLI 身份与业务 | `Cosy-Business-Product`、`Cosy-Business-Type`、`Cosy-ClientType`、`Cosy-Data-Policy`、`Cosy-MachineId`、`Cosy-MachineOS`、`Cosy-MachineHostname`、`Cosy-Scene`、`Cosy-User`、`Cosy-Version` |
-| 条件字段 | 非空组织身份的 `Cosy-Organization-Id` / `Cosy-Organization-Tags`；非空模型键的 `X-Model-Key`，来源已提供时的 `X-Model-Source`（显式空字符串保留） |
+| CLI 身份与业务 | `Cosy-Business-Product`、`Cosy-Business-Type`、`Cosy-ClientType`、`Cosy-Data-Policy`、`Cosy-MachineId`、`Cosy-MachineOS`、`Cosy-MachineHostname`、`Cosy-MachineToken`、`Cosy-MachineType`、`Cosy-Scene`、`Cosy-User`、`Cosy-Version` |
+| 条件字段 | Global 推理和模型目录带 `X-Qoder-Region: 2`，CN 不带；非空组织身份的 `Cosy-Organization-Id` / `Cosy-Organization-Tags`；非空模型键的 `X-Model-Key`，来源已提供时的 `X-Model-Source`（显式空字符串保留） |
 
-模型目录、数据政策、OAuth 和额度请求继续使用各自逐字段构造的请求头与请求体，不接入客户端头透传。Fetch 默认 `User-Agent` 为 `Bun/1.4.2`；显式 JSON OpenAPI 请求保留 `qoder/1.1.75`，授权轮询使用 Fetch 默认值。业务字段按原生 Bun 顺序排序，随后追加缺省运行时字段；推理的 `Host` 与 `Content-Length` 使用空 slot，由宿主原位填写，不能由客户端参数透传。
+模型目录、数据政策、OAuth 和额度请求继续使用各自逐字段构造的请求头与请求体，不接入客户端头透传。Fetch 默认 `User-Agent` 为 `Bun/1.4.4`；显式 JSON OpenAPI 请求保留 `qoder/1.1.112`，授权轮询使用 Fetch 默认值。业务字段按原生 Bun 顺序排序，随后追加缺省运行时字段；推理的 `Host` 与 `Content-Length` 使用空 slot，由宿主原位填写，不能由客户端参数透传。
 
-官方 CN / Global standalone CLI `1.1.75` 在隔离 user/mount/network namespace 中分别通过默认交互入口、合成登录和本地 TLS 服务采集；运行时现场读取均为 Bun `1.4.2`、Node 兼容版本 `26.3.0`。主请求通过提示标记与日志操作关联识别，不按首个请求或正文长度猜测。两区主请求的 TLS 向量及字段顺序一致，使用 HTTP/1.1；插件内嵌的 `assets/qoder-cli.json` revision 2 保存该基线，选择 `plugin:qoder-cli`，而不是 npm 包在 Node.js `24.21.0` 上的不同形状。脱敏夹具分别保存两区来源摘要和连接关联；合成应答不代表生产成功。此前 npm 路径的工具续接、session / request set 生命周期观察仍只证明其原场景。官方可选 OpenTelemetry 活跃上下文会注入 `traceparent`；宿主没有对应上下文时插件不伪造该字段。
+2026-12-15 用官方 CN / Global standalone CLI `1.1.112` 各采集两份独立的合成登录、默认交互 PTY 和 loopback TLS 会话。两区均为 Bun `1.4.4`、Node 兼容版本 `26.3.0`。输入 `QODER_SYNTHETIC_CAPTURE_MARKER_8274`，选取同时含该标记且 `tools` 非空的唯一推理请求，而非按正文大小或顺序猜测。服务端关闭 TLS 1.3 票据签发以捕获完整握手；开启票据时另观察到恢复扩展 41。两区均使用 HTTP/1.1、`Content-Length`，完整握手签名算法新增 `0x0807` 和 `0x0603`，JA3 不变，JA4 为 `t13d1713h1_5b57614c22b0_7f527383e249`，对应 `assets/qoder-cli.json` revision 3。
+
+实测边界：官方 `1.1.112` 认证 WASM 的 `prepareInferRequest` 默认写入 `Cosy-MachineToken`（机器 UUID）和 `Cosy-MachineType: 5`，JS 仅在原生 SGSDK UMID 桥接就绪时覆写它们并附加 `Cosy-MachineCode`；隔离离线抓包及插件均沿用该无 UMID 回退值，不采集硬件指纹也不发送 `Cosy-MachineCode`。官方轮询和 userinfo 走同区推理域名，插件保留原有 OpenAPI 授权边界，不迁移凭据或更改授权流程。合成响应不证明生产服务接受；下文 1.1.75 的正文、工具及会话对照仍属历史样本，不代表新版全量正文验证。
 
 全部 HTTP 请求使用 SDK Net 接口：插件显式设置 `Accept-Encoding`，普通 HTTPS / 推理请求使用 `gzip, deflate, br, zstd`，认证的模型目录和政策签名 GET 使用 `identity`；`Options.response_decoding` 分别声明相应解码集合或空集合。响应编码校验和流式解压由宿主负责；插件不手写 `Content-Encoding` 或长度值，也不包含 HTTP 压缩或解压实现。Qoder 的私有 `encode_body` / base64 封装及其签名仍由插件处理，它们不是 HTTP 内容压缩。
 
@@ -228,15 +234,15 @@ CLI 的 `skipCacheWrite=true` 侧路依赖其工作流状态；当前 canonical 
 
 ## 构建与验证
 
-五个 Stravia 依赖（`stravia-vendor-sdk`、`stravia-vendor-common`、`stravia-runtime-contract`、`stravia-protocol-codec` 及 dev 依赖 `stravia-vendor-runtime`）通过 git tag 固定到 [`StraviaPlatform` v0.7.0](https://github.com/Stravia-AI/StraviaPlatform/releases/tag/v0.7.0)，由 Cargo 直接拉取，无需本地 `StraviaPlatform/` checkout，`Cargo.lock` 锁定到该 tag 的具体提交。升级基线时同步修改 `Cargo.toml` 中五处 `tag`，核对 SDK、protocol-codec 与 vendor-runtime 契约，并通过构建及真实组件验证。
+Stravia 依赖通过完整 git rev 固定到 [StraviaPlatform dev `9666a302`](https://github.com/Stravia-AI/StraviaPlatform/commit/9666a302730c6e7d1d97c80412b0fdda9e238366)，由 Cargo 直接拉取。组件只依赖 SDK、vendor-common 和 protocol-contract；protocol-codec、runtime-contract 和 vendor-runtime 只用于原生测试与示例。升级时同步更新 `Cargo.toml` 的所有 Stravia rev 及 `Cargo.lock`。
 
-发布工作流编译插件时不需要主仓库 checkout，但会按 `Cargo.toml` 中的同一 tag 检出主仓库到 `source/StraviaPlatform`，仅用于构建共享目录工具 `stravia-tools`（`plugin-catalog` 子命令）。因此无需 `STRAVIA_PLATFORM_REF` 变量，目录工具与插件依赖也不会漂移；仍须配置 `HOST_VERSION_REQ` 与签名密钥。
+发布工作流编译插件时不需要主仓库 checkout，但会按 `Cargo.toml` 中的同一提交 检出主仓库到 `source/StraviaPlatform`，仅用于构建共享目录工具 `stravia-tools`（`plugin-catalog` 子命令）。因此无需 `STRAVIA_PLATFORM_REF` 变量，目录工具与插件依赖也不会漂移；仍须配置 `HOST_VERSION_REQ` 与签名密钥。
 
 品牌图标由 `assets/qoder.svg` 编译进 Wasm，无需运行时下载。它基于 [Qoder 官方 SVG](https://qoder.com/favIcon.svg)，去掉底色并转为透明单色，以适配 Stravia 的浅色和深色主题；路径经优化以满足市场目录 32 KiB 的图标上限，保留原标志外形。显示图标需要同时使用更新后的宿主并重新导入插件；归属及授权边界见 [NOTICE](NOTICE)。
 
-依赖 Rust `1.99.1`、`wasm32-wasip2` target，以及可选的 [Task](https://taskfile.dev)。工具链由 `rust-toolchain.toml` 固定。
+依赖 Rust `1.100.1`、`wasm32-wasip2` target，以及可选的 [Task](https://taskfile.dev)。工具链由 `rust-toolchain.toml` 固定。
 
-当前源码面向宿主 Vendor `1.0.0`、Net `1.1.0` 和 State `1.1.0` 接口，并依赖支持插件专属出站形状声明的 SDK 和宿主，配套基线为 [`StraviaPlatform` v0.7.0](https://github.com/Stravia-AI/StraviaPlatform/releases/tag/v0.7.0)；此前源码基线 `037b07ad1d80fa35c55bd68a6f1cfa3e664b55a2` 本身不足以满足此要求。须使用匹配宿主重新构建并导入组件；历史标签仍使用各自固定的依赖。本次不改变插件原有精确域名声明。
+当前源码面向宿主 Vendor `1.0.0`、Net `1.1.0`、State `1.1.0`、Codec `1.0.0` 和 Platform `2.0.0` 接口。须使用匹配宿主重新构建并导入组件；历史标签仍使用各自固定的依赖。
 
 HTTP 响应编码声明保序及首次去重修复已进入上游 [`ff6db7f4`](https://github.com/Stravia-AI/StraviaPlatform/commit/ff6db7f4)，包含在 v0.7.0 中，不再依赖未发布的工作区补丁。实际传输仍须使用包含该修复的宿主；重建插件不能替换旧宿主的 HTTP 实现。
 
@@ -258,13 +264,13 @@ cargo test --locked --test component_contract -- --ignored --nocapture
 task test
 ```
 
-离线形状验证须先构建上述 release Wasm 和由 `StraviaPlatform` v0.7.0 源码构建的 `stravia-tools`（`stravia-devtools` 包），显式指定工具可执行文件：
+离线形状验证须先构建上述 release Wasm 和由 `Cargo.toml` 固定的 `StraviaPlatform` 提交构建的 `stravia-tools`（`stravia-devtools` 包），显式指定工具可执行文件：
 
 ```sh
 STRAVIA_TOOLS=/absolute/path/to/stravia-tools task verify-egress-shape
 ```
 
-该任务读取本仓库 `tests/fixtures/qoder-cli.json` 和 `tests/fixtures/qoder-cli-global.json`，分别以 `gateway.qoder.com.cn` 和 `api2.qoder.sh` 合成本地 ClientHello 并对照捕获；不连接上游、不读取凭据。更新形状时维护 `assets/qoder-cli.json` 并用两份有来源的原始捕获重新验证；采集脚本必须显式指定 `--output`，不得覆盖捕获来源或将真实凭据交给脚本。
+该任务对照 `tests/fixtures/qoder-cli.json`、`qoder-cli-global.json` 和各自的 `.repeat.json`，分别使用 `gateway.qoder.com.cn` 和 `api.qoder.sh` 合成本地 ClientHello；不连接上游、不读取凭据。采集脚本必须显式指定独立的 `--output`，不得覆盖原始捕获或将真实凭据交给脚本。
 
 当前 Stravia runtime 接受受限接口集合中的稳定 WASI `0.2.x` 版本，包括 SDK 与 Rust 标准库的混合 patch 版本；接口函数和资源类型仍须匹配。组件契约测试加载实际产物验证这些导入，不修改宿主白名单或二进制导入名称绕过检查。
 
@@ -300,7 +306,7 @@ npx --yes --ignore-scripts rea-agents@6.7.0 --help
 
 ## 协议来源与维护
 
-当前客户端身份固定为已核对的官方 CLI [`1.1.75`](https://registry.npmjs.org/@qoder-ai/qodercli/-/qodercli-1.1.75.tgz)。显式 OpenAPI User-Agent、`Cosy-Version`、签名 payload 和推理业务版本同步使用该值；普通 Fetch 请求使用官方传输链的 `undici` 默认 User-Agent。
+当前客户端身份固定为两区官方 standalone CLI `1.1.112`。显式 OpenAPI User-Agent、`Cosy-Version`、签名 payload 和推理业务版本同步使用该值；普通 Fetch 请求使用 `Bun/1.4.4`。
 
 npm `1.1.85` 包的离线静态检查显示其 `$br` 请求构造器仍将 `request_id` 与 `chat_record_id` 设为同值，并读取 identity 中的 `requestSetId` 和 `sessionId`；这只验证该构造点，不证明新版完整生命周期或其他协议字段一致。REA JavaScript 包分析 Evidence：`ev_1e34751ee52e7bb400adc0b1821ad9a7d3800e4bc62804e9bbd7c3f2a8ba11c6`；未运行 CLI，也未访问生产服务。
 
@@ -335,6 +341,11 @@ vendor/             消息编译器与第三方许可证
 ```
 
 ## 变更记录
+
+### 0.4.0（未发布）
+
+- 对齐 Qoder CLI 1.1.112 两区隔离采集；推理请求同步官方认证 WASM 无 UMID 回退语义，补充 `Cosy-MachineToken`（机器 UUID）和 `Cosy-MachineType: 5`。Global 旧连接请把地址改为 `https://api.qoder.sh`。思考参数改用宿主目标映射，重新同步模型以获取最新的档位限制。
+- 固定到 [StraviaPlatform dev `9666a302`](https://github.com/Stravia-AI/StraviaPlatform/commit/9666a302730c6e7d1d97c80412b0fdda9e238366)，改用宿主的标准协议编解码和流式响应累积。请升级配套宿主并重新安装组件，旧宿主无法加载新的 Codec 和 Platform 接口。
 
 ### 0.3.0
 

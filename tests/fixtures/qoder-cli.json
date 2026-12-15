@@ -1,19 +1,20 @@
 {
   "provenance": {
-    "product_version": "1.1.75",
+    "product_version": "1.1.112",
     "site": "cn",
-    "executable_sha256": "49d6e014df9fb636bf50d2c2ff68d4a42f6952c8de763e3b065ac2312948a17c",
+    "executable_sha256": "2ec93f2075e88c4fb8f03db4075c434db8bc7abbc13515f6ac206d05c505f95f",
     "runtime": "official-native",
     "runtime_versions": {
-      "bun": "1.4.2",
+      "bun": "1.4.4",
       "node": "26.3.0"
     },
     "client": "Official Qoder CLI standalone",
     "mode": "default interactive",
-    "connection_id": 43,
-    "selection": "Synthetic prompt marker plus trace-correlated main_agent_loop; not body length",
+    "connection_id": 24,
+    "selection": "Unique inference with synthetic prompt marker and nonempty tools; TLS 1.3 tickets disabled on the loopback server.",
     "capture_script": "stravia-vendor-qoder/scripts/capture_official_cli.py",
-    "limitations": "Synthetic account and loopback-only service, not real upstream success. SNI values and private HTTP values omitted; TLS extension payload bytes not retained."
+    "limitations": "Synthetic account and loopback-only service, not real upstream success. SNI values and private HTTP values omitted; TLS extension payload bytes not retained.",
+    "captured": "2026-12-15"
   },
   "clienthello": {
     "legacy_version": 771,
@@ -86,7 +87,7 @@
       },
       {
         "type": 13,
-        "length": 20
+        "length": 24
       },
       {
         "type": 18,
@@ -127,6 +128,8 @@
       1281,
       2054,
       1537,
+      2055,
+      1539,
       513
     ],
     "signature_algorithms_cert": [],
@@ -152,7 +155,7 @@
       29
     ],
     "ja3": "771,4865-4866-4867-49195-49199-49196-49200-52393-52392-49161-49171-49162-49172-156-157-47-53,0-23-65281-10-11-35-16-5-13-18-51-45-43,4588-29-23-24,0",
-    "ja4": "t13d1713h1_5b57614c22b0_6a3d802a7139"
+    "ja4": "t13d1713h1_5b57614c22b0_7f527383e249"
   },
   "h1": {
     "method": "POST",
@@ -216,6 +219,14 @@
         "value": "<redacted>"
       },
       {
+        "name": "Cosy-MachineToken",
+        "value": "<redacted>"
+      },
+      {
+        "name": "Cosy-MachineType",
+        "value": "<redacted>"
+      },
+      {
         "name": "Cosy-Scene",
         "value": "<redacted>"
       },
@@ -225,7 +236,7 @@
       },
       {
         "name": "Cosy-Version",
-        "value": "<redacted>"
+        "value": "1.1.112"
       },
       {
         "name": "Login-Version",
@@ -240,12 +251,8 @@
         "value": "<redacted>"
       },
       {
-        "name": "traceparent",
-        "value": "<redacted>"
-      },
-      {
         "name": "User-Agent",
-        "value": "Bun/1.4.2"
+        "value": "Bun/1.4.4"
       },
       {
         "name": "Host",

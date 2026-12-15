@@ -157,6 +157,9 @@ fn parse(
         plan_label: plan::display_name(user_type),
         account_label: None,
         billing: None,
+        resets: None,
+        reset_result: None,
+        verification: None,
     })
 }
 fn number(value: Option<&Value>) -> Result<Option<Decimal>, PluginError> {

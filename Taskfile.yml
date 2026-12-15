@@ -32,7 +32,9 @@ tasks:
       vars: [STRAVIA_TOOLS]
     cmds:
       - '"{{.STRAVIA_TOOLS}}" verify-egress-shape --component "{{.WASM}}" --shape plugin:qoder-cli --fixture tests/fixtures/qoder-cli.json --server-name gateway.qoder.com.cn'
-      - '"{{.STRAVIA_TOOLS}}" verify-egress-shape --component "{{.WASM}}" --shape plugin:qoder-cli --fixture tests/fixtures/qoder-cli-global.json --server-name api2.qoder.sh'
+      - '"{{.STRAVIA_TOOLS}}" verify-egress-shape --component "{{.WASM}}" --shape plugin:qoder-cli --fixture tests/fixtures/qoder-cli.repeat.json --server-name gateway.qoder.com.cn'
+      - '"{{.STRAVIA_TOOLS}}" verify-egress-shape --component "{{.WASM}}" --shape plugin:qoder-cli --fixture tests/fixtures/qoder-cli-global.json --server-name api.qoder.sh'
+      - '"{{.STRAVIA_TOOLS}}" verify-egress-shape --component "{{.WASM}}" --shape plugin:qoder-cli --fixture tests/fixtures/qoder-cli-global.repeat.json --server-name api.qoder.sh'
 
   dist:
     desc: 构建并签名插件市场 v2 目录（配置见 README）

@@ -4,7 +4,7 @@ use semver::Version;
 use stravia_vendor_sdk::{
     AuthDescriptor, AuthFlow, CANONICAL_FORMAT_VERSION, Capability, ChannelDescriptor, ConfigField,
     ConfigFieldKind, DataCompatibility, EnumOption, NetworkDeclaration, OriginDeclaration,
-    ProviderDescriptor, VendorDescriptor, VendorKind,
+    ProviderDescriptor, StaticProtocol, VendorDescriptor, VendorKind,
 };
 
 use crate::{Region, VENDOR_ID, messages};
@@ -21,6 +21,7 @@ pub(crate) fn descriptor() -> VendorDescriptor {
         .into_iter()
         .map(|region| ChannelDescriptor {
             id: region.id().into(),
+            catalog_id: None,
             name: match region {
                 Region::Cn => messages::channel_cn(),
                 Region::Global => messages::channel_global(),
@@ -33,9 +34,11 @@ pub(crate) fn descriptor() -> VendorDescriptor {
                 flow: AuthFlow::DeviceCode,
                 callback: None,
                 manual_input: None,
+                supports_refresh_token: false,
             }),
             protocol: Some("openai-compatible".into()),
             protocols: Vec::new(),
+            static_protocol: Some(StaticProtocol::Fixed(crate::PROTOCOL.into())),
             default_base_url: Some(region.infer_origin().into()),
             default_models_source: None,
             consumes_catalog_models: false,
@@ -52,6 +55,9 @@ pub(crate) fn descriptor() -> VendorDescriptor {
         authors: vec!["Chikage0o0 <chikage@939.me>".into()],
         canonical_format_version: CANONICAL_FORMAT_VERSION,
         kind: VendorKind::Dedicated,
+        icon_svg: None,
+        supports_tool_feedback: false,
+        forwards_responses_image_generation: Some(false),
         egress_shapes: vec![serde_json::from_str(include_str!("../assets/qoder-cli.json"))
             .expect("valid embedded Qoder egress shape")],
         providers: vec![ProviderDescriptor {
@@ -61,6 +67,9 @@ pub(crate) fn descriptor() -> VendorDescriptor {
             description: Some("Unofficial Qoder integration; account and model availability are controlled by the upstream service.".into()),
             channels,
             capabilities,
+            image_reference_limits: Default::default(),
+            default_image_reference_limit: None,
+            supports_transparent_image_background: false,
             website: Some(Region::Global.website().into()),
             icon_svg: Some(include_str!("../assets/qoder.svg").into()),
             implementation: None,

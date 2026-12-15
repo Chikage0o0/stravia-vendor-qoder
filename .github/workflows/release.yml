@@ -30,17 +30,15 @@ jobs:
           ref: ${{ env.RELEASE_TAG }}
           path: source/stravia-vendor-qoder
 
-      - name: Require host range and resolve Platform tag
+      - name: Require host range and resolve Platform commit
         id: platform
         run: |
           test -n "$HOST_VERSION_REQ" || { echo '::error::HOST_VERSION_REQ is required'; exit 1; }
           test "$REPOSITORY_ID" = 1403877632 || { echo '::error::Wrong repository'; exit 1; }
-          # 目录工具与插件依赖必须来自同一个 Platform tag，Cargo.toml 是唯一来源
-          tags=$(sed -n 's|.*git = "https://github.com/Stravia-AI/StraviaPlatform", tag = "\([^"]*\)".*|\1|p' Cargo.toml | sort -u)
-          test -n "$tags" && test "$(printf '%s\n' "$tags" | wc -l)" = 1 || { echo '::error::Stravia dependencies must share exactly one tag'; exit 1; }
-          echo "ref=$tags" >> "$GITHUB_OUTPUT"
+          rev=$(python3 scripts/vendor_alignment.py --print-platform-rev)
+          echo "ref=$rev" >> "$GITHUB_OUTPUT"
 
-      - name: Checkout catalog tool from the pinned Platform tag
+      - name: Checkout catalog tool from the pinned Platform commit
         uses: actions/checkout@v4
         with:
           repository: Stravia-AI/StraviaPlatform
@@ -82,7 +80,7 @@ jobs:
           # 步骤与其 Taskfile 的 prepare:crates / build:vendors 一致
           cargo install --locked --version 0.1.13 patch-crate
           cargo patch-crate --force
-          cargo run --locked -p stravia-vendor-base --bin stravia-build-vendors
+          cargo run --locked -p stravia-devtools --no-default-features --bin stravia-build-vendors
           cargo build --locked --release -p stravia-devtools --bin stravia-tools
 
       - name: Generate and sign distribution

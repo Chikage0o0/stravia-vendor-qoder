@@ -9,7 +9,7 @@ mod messages {
     include!(concat!(env!("OUT_DIR"), "/messages.rs"));
 }
 
-use stravia_runtime_contract::protocol::ir::AiRequest;
+use stravia_protocol_contract::protocol::ir::AiRequest;
 use stravia_vendor_common::common;
 use stravia_vendor_sdk::{
     ErrorKind, GuestHost, Operation, OperationInput, OperationOutput, PluginError,
@@ -44,7 +44,7 @@ impl Region {
     pub(crate) fn infer_origin(self) -> &'static str {
         match self {
             Self::Cn => "https://gateway.qoder.com.cn",
-            Self::Global => "https://api2.qoder.sh",
+            Self::Global => "https://api.qoder.sh",
         }
     }
 
@@ -135,16 +135,19 @@ impl VendorGuest for Qoder {
             OperationInput::Discover { provider, request } => {
                 models::discover(host, &provider, region, request).map(OperationOutput::Discover)
             }
-            OperationInput::Allowance {
-                provider,
-                request: _,
-            } => allowance::execute(host, &provider, region).map(OperationOutput::Allowance),
-            OperationInput::ConfigValidation {
-                provider: _,
-                request,
-            } => Ok(OperationOutput::ConfigValidation(models::validate(
-                &request.options,
-            ))),
+            OperationInput::Allowance { provider, request } if request.reset.is_none() => {
+                allowance::execute(host, &provider, region).map(OperationOutput::Allowance)
+            }
+            OperationInput::ConfigValidation { request, .. }
+                if matches!(
+                    request.mode,
+                    stravia_vendor_sdk::ConfigValidationMode::Standard
+                ) =>
+            {
+                Ok(OperationOutput::ConfigValidation(models::validate(
+                    &request.options,
+                )))
+            }
             _ => Err(common::unsupported(operation.as_str(), VENDOR_ID, channel)),
         }
     }

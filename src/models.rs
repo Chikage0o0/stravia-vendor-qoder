@@ -30,6 +30,8 @@ pub(crate) fn validate(options: &BTreeMap<String, Value>) -> ConfigValidationRes
     ConfigValidationResponse {
         issues,
         proposed_base_url: None,
+        normalized_options: None,
+        fallback_options: None,
     }
 }
 pub(crate) fn discover(
@@ -128,10 +130,13 @@ fn parse_models(rows: &[Value], source: &str) -> Result<DiscoverResponse, Plugin
             }
             config["outer_provider"] = outer_provider.clone();
         }
-        for field in ["efforts", "default_effort", "supports_disabled"] {
-            if let Some(value) = row.get(field).filter(|value| !value.is_null()) {
-                config[field] = value.clone();
-            }
+        // 目录展示与推理白名单使用同一组规范档位，包括嵌套 thinking_config。
+        let (efforts, default) = reasoning(row);
+        if let Some(values) = &efforts {
+            config["efforts"] = json!(values);
+        }
+        if let Some(value) = &default {
+            config["default_effort"] = json!(value);
         }
         for field in ["max_input_tokens", "max_output_tokens"] {
             if let Some(value) = row.get(field).and_then(Value::as_u64) {
@@ -179,12 +184,8 @@ fn parse_models(rows: &[Value], source: &str) -> Result<DiscoverResponse, Plugin
         if !limit.is_empty() {
             metadata.insert("limit".into(), Value::Object(limit));
         }
-        let (efforts, default) = reasoning(row);
-        if !efforts.is_empty() {
-            metadata.insert(
-                "reasoning_options".into(),
-                json!([{"type":"effort","values":efforts}]),
-            );
+        if let Some(values) = efforts {
+            metadata.insert("reasoning_efforts".into(), json!(values));
         }
         if let Some(default) = default {
             metadata.insert("reasoning_default_effort".into(), json!(default));
@@ -211,7 +212,7 @@ fn parse_models(rows: &[Value], source: &str) -> Result<DiscoverResponse, Plugin
 fn truth(value: Option<&Value>) -> bool {
     value.and_then(Value::as_bool) == Some(true)
 }
-fn reasoning(row: &Value) -> (Vec<String>, Option<String>) {
+fn reasoning(row: &Value) -> (Option<Vec<String>>, Option<String>) {
     let thinking = row
         .get("thinking_config")
         .or_else(|| row.get("thinkingConfig"));
@@ -238,7 +239,10 @@ fn reasoning(row: &Value) -> (Vec<String>, Option<String>) {
         .find_map(|scope| names.iter().find_map(|name| scope.get(*name)));
     let accepted = |s: &str| matches!(s, "none" | "low" | "medium" | "high" | "xhigh" | "max");
     let mut values = Vec::<String>::new();
-    let mut default = None;
+    let mut default = row
+        .get("default_effort")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
     if let Some(effort) = effort {
         match effort {
             Value::Array(array) => values.extend(
@@ -257,7 +261,9 @@ fn reasoning(row: &Value) -> (Vec<String>, Option<String>) {
                 for (name, config) in map {
                     if accepted(name) {
                         values.push(name.clone());
-                        if truth(config.get("is_default").or_else(|| config.get("isDefault"))) {
+                        if default.is_none()
+                            && truth(config.get("is_default").or_else(|| config.get("isDefault")))
+                        {
                             default = Some(name.clone());
                         }
                     }
@@ -266,16 +272,19 @@ fn reasoning(row: &Value) -> (Vec<String>, Option<String>) {
             _ => {}
         }
     }
-    if thinking
-        .and_then(|t| t.get("disabled"))
-        .is_some_and(|v| !v.is_null() && v != &json!(false))
+    if (truth(row.get("supports_disabled"))
+        || thinking
+            .and_then(|t| t.get("disabled"))
+            .is_some_and(|v| !v.is_null() && v != &json!(false)))
         && !values.iter().any(|v| v == "none")
     {
         values.insert(0, "none".into());
     }
     let mut seen = BTreeSet::new();
     values.retain(|v| seen.insert(v.clone()));
-    (values, default)
+    // 未声明不限制档位；显式空列表（包括全被过滤）不允许发送任何档位。
+    let declared = effort.is_some_and(|value| !value.is_null()) || !values.is_empty();
+    (declared.then_some(values), default)
 }
 #[cfg(test)]
 mod tests {
@@ -313,13 +322,26 @@ mod tests {
     }
     #[test]
     fn official_thinking_map_controls_off_and_default() {
-        let row = json!({"thinking_config":{"enabled":{"efforts":{"low":{"is_default":false},"medium":{"is_default":true},"high":{"is_default":false}}},"disabled":{"is_default":false}}});
-        let (values, default) = reasoning(&row);
-        assert!(values.contains(&"none".into()));
-        assert_eq!(default.as_deref(), Some("medium"));
+        let row = json!({"key":"test","thinking_config":{"enabled":{"efforts":{"low":{"is_default":false},"medium":{"is_default":true},"high":{"is_default":false}}},"disabled":{"is_default":false}}});
+        let page = parse_models(&[row], "account-catalog").unwrap();
+        let metadata = &page.models[0].metadata;
+        assert!(
+            metadata["reasoning_efforts"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("none"))
+        );
+        assert_eq!(metadata["reasoning_default_effort"], "medium");
+        assert_eq!(
+            metadata["qoder_model_config"]["efforts"],
+            metadata["reasoning_efforts"]
+        );
+        assert_eq!(metadata["qoder_model_config"]["default_effort"], "medium");
         let (values, _) = reasoning(
             &json!({"thinking_config":{"enabled":{"efforts":["low","high"]},"disabled":false}}),
         );
-        assert_eq!(values, vec!["low", "high"]);
+        assert_eq!(values.unwrap(), vec!["low", "high"]);
+        assert_eq!(reasoning(&json!({})).0, None);
+        assert_eq!(reasoning(&json!({"efforts":["unknown"]})).0, Some(vec![]));
     }
 }

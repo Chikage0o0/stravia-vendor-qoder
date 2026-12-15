@@ -238,7 +238,7 @@ const REGIONS: [RegionFixture; 2] = [
     },
     RegionFixture {
         channel: "global",
-        infer: "https://api2.qoder.sh",
+        infer: "https://api.qoder.sh",
         openapi: "https://openapi.qoder.sh",
         center: "https://center.qoder.sh",
         web: "https://qoder.com",
@@ -519,7 +519,7 @@ fn stream(finish: bool) -> String {
 
 fn catalog() -> Value {
     json!({"assistant":[
-        {"key":"synthetic-model","display_name":"Synthetic Reasoning Vision","enable":true,"is_reasoning":true,"is_vl":true,"max_input_tokens":32000,"max_output_tokens":4096,"source":"system","format":"openai","price_factor":0.5},
+        {"key":"synthetic-model","display_name":"Synthetic Reasoning Vision","enable":true,"is_reasoning":true,"efforts":[],"is_vl":true,"max_input_tokens":32000,"max_output_tokens":4096,"source":"system","format":"openai","price_factor":0.5},
         {"key":"disabled-model","display_name":"Disabled","enable":false},
         {"key":"other-model","display_name":"Other","enable":true}
     ],"byok_enterprise":[{"key":"byok-only","display_name":"BYOK only"}]})
@@ -1124,7 +1124,7 @@ async fn official_cli_parallel_history_contract() {
         );
         let requests = local.requests.lock();
         let request = requests.last().unwrap();
-        // Official CN/global standalone 1.1.75, Bun 1.4.2 main request.
+        // Official CN/global standalone 1.1.112, Bun 1.4.4 main request.
         // Optional tracing, model and identity fields depend on operation context.
         let captured_names = [
             "Accept",
@@ -1140,6 +1140,8 @@ async fn official_cli_parallel_history_contract() {
             "Cosy-Key",
             "Cosy-MachineId",
             "Cosy-MachineOS",
+            "Cosy-MachineToken",
+            "Cosy-MachineType",
             "Cosy-Scene",
             "Cosy-User",
             "Cosy-Version",
@@ -1159,6 +1161,7 @@ async fn official_cli_parallel_history_contract() {
                     "traceparent"
                         | "X-Model-Key"
                         | "X-Model-Source"
+                        | "X-Qoder-Region"
                         | "Cosy-MachineHostname"
                         | "Cosy-Organization-Id"
                         | "Cosy-Organization-Tags"
@@ -1171,8 +1174,19 @@ async fn official_cli_parallel_history_contract() {
         );
         assert_eq!(
             request.headers.get("User-Agent"),
-            Some(b"Bun/1.4.2".as_slice())
+            Some(b"Bun/1.4.4".as_slice())
         );
+        assert_eq!(header(request, "Cosy-Version"), "1.1.112");
+        assert_eq!(
+            request.headers.get("X-Qoder-Region"),
+            (region.channel == "global").then_some(b"2".as_slice())
+        );
+        assert_eq!(
+            header(request, "Cosy-MachineToken"),
+            provider.credentials["machine_id"].as_str().unwrap()
+        );
+        assert_eq!(header(request, "Cosy-MachineType"), "5");
+        assert!(request.headers.get("Cosy-MachineCode").is_none());
         for name in ["host", "content-length"] {
             assert_eq!(
                 request.headers.get(name),
@@ -1316,6 +1330,9 @@ async fn official_cli_ignores_non_cli_request_fields_contract() {
             "Cosy-MachineId",
             "Cosy-MachineOS",
             "Cosy-MachineHostname",
+            "Cosy-MachineToken",
+            "Cosy-MachineType",
+            "Cosy-MachineCode",
             "Cosy-Organization-Id",
             "Cosy-Organization-Tags",
             "Cosy-Data-Policy",
@@ -1436,6 +1453,12 @@ async fn official_cli_ignores_non_cli_request_fields_contract() {
             header(outbound, "Cosy-MachineId"),
             provider.credentials["machine_id"].as_str().unwrap()
         );
+        assert_eq!(
+            header(outbound, "Cosy-MachineToken"),
+            provider.credentials["machine_id"].as_str().unwrap()
+        );
+        assert_eq!(header(outbound, "Cosy-MachineType"), "5");
+        assert!(outbound.headers.get("Cosy-MachineCode").is_none());
         assert_eq!(header(outbound, "Cosy-Organization-Id"), "synthetic-org");
         assert_eq!(header(outbound, "Cosy-Organization-Tags"), "synthetic-tag");
         assert_eq!(header(outbound, "Cosy-Data-Policy"), "agree");
@@ -1855,6 +1878,7 @@ async fn native_enveloped_stream_completion_and_failure_contract() {
             local.events.lock().clear();
             local.reply(Reply::stream(&stream(true), chunk_size));
             let mut input = request();
+            input.reasoning.level = Some(stravia_protocol_contract::thinking::ThinkingLevel::High);
             input.items[0].content =
                 stravia_runtime_contract::protocol::ir::MessageContent::Blocks(vec![
                     stravia_runtime_contract::protocol::ir::ContentBlock::Text {
@@ -1912,6 +1936,8 @@ async fn native_enveloped_stream_completion_and_failure_contract() {
             )
             .unwrap();
             assert_eq!(body["model_config"]["key"], "synthetic-model");
+            assert!(body["parameters"].get("reasoning_effort").is_none());
+            assert!(body["parameters"].get("enable_thinking").is_none());
             assert_eq!(body["session_id"], NATIVE_SESSION_ID);
             assert_eq!(body["request_id"], body["chat_record_id"]);
             assert_ne!(
@@ -2505,6 +2531,19 @@ async fn connection_check_rejection_contract() {
     inconsistent
         .credentials
         .insert("subject_id".into(), json!("synthetic-other-subject"));
+    let mut retired = snapshot(other);
+    retired.base_url = "https://api2.qoder.sh".into();
+    let error = run(
+        &runtime,
+        &plugin,
+        other.channel,
+        connection_check(&retired),
+        local.scope(),
+    )
+    .await
+    .unwrap_err();
+    expect_check_error(&error, CheckExpect::Invalid, "retired Global origin");
+    assert!(local.requests.lock().is_empty());
     let mut relocated = provider.clone();
     relocated.base_url = other.infer.into();
     let mut illegal = provider.clone();
