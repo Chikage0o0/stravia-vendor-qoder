@@ -33,7 +33,7 @@
 
 ## 安装与使用
 
-1. 安装支持插件市场 v2、插件出站形状 `plugin:qoder-cli` 及 Vendor `1.0.0`、Net `1.1.0`、State `1.1.0`、Codec `1.0.0` 和 Platform `2.0.0` 的 Stravia 宿主。升级宿主后必须重新安装组件。
+1. 安装 [Stravia v0.8.0-beta.1](https://github.com/Stravia-AI/StraviaPlatform/releases/tag/v0.8.0-beta.1) 或兼容的 0.8.x 宿主，须支持插件市场 v2、插件出站形状 `plugin:qoder-cli` 及 Vendor `1.0.0`、Net `1.1.0`、State `1.1.0`、Codec `1.0.0` 和 Platform `2.0.0`。升级宿主后必须重新安装组件。
 2. 在供应商插件页面添加来源 `https://github.com/Chikage0o0/stravia-vendor-qoder`，核对来源公钥的完整指纹后确认信任，再预览并安装 Qoder。可从 [Releases](https://github.com/Chikage0o0/stravia-vendor-qoder/releases) 下载 `.wasm.zst` 本地导入；本地导入仍为 unverified，不会自动建立受信任的市场来源。0.3.0 起使用插件市场 v2 签名目录；此前 Releases 的组件使用其各自的宿主契约，不能替代当前构建。
 3. 新建 **Qoder** 供应商连接，选择 `cn` 或 `global`。
 4. 发起浏览器授权，打开返回的网址完成账户选择；超过 5 分钟需重新发起。
@@ -49,9 +49,9 @@
 
 ```bash
 export STRAVIA_TOOLS=/absolute/path/to/stravia-tools
-export HOST_VERSION_REQ='>=0.7.20, <0.8.0' # 示例值；发布前须由维护者评估兼容范围
+export HOST_VERSION_REQ='>=0.8.0-beta.1, <0.9.0'
 export REPOSITORY_ID=1403877632 RELEASE_TAG=v0.4.0
-export PUBLISHED_AT=2026-11-10T00:00:00Z
+export PUBLISHED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 export PLUGIN_SIGNING_KEY_FILE=/secure/test-minisign.key
 export PLUGIN_PUBLIC_KEY_FILE=/secure/test-minisign.pub
 export PLUGIN_SIGNING_PASSWORD='<test password>'
@@ -234,7 +234,7 @@ CLI 的 `skipCacheWrite=true` 侧路依赖其工作流状态；当前 canonical 
 
 ## 构建与验证
 
-Stravia 依赖通过完整 git rev 固定到 [StraviaPlatform dev `9666a302`](https://github.com/Stravia-AI/StraviaPlatform/commit/9666a302730c6e7d1d97c80412b0fdda9e238366)，由 Cargo 直接拉取。组件只依赖 SDK、vendor-common 和 protocol-contract；protocol-codec、runtime-contract 和 vendor-runtime 只用于原生测试与示例。升级时同步更新 `Cargo.toml` 的所有 Stravia rev 及 `Cargo.lock`。
+Stravia 依赖通过完整 git rev 固定到 [StraviaPlatform v0.8.0-beta.1 `54ffea6c`](https://github.com/Stravia-AI/StraviaPlatform/commit/54ffea6ce49d2217486bdf13b303a8417ed74303)，由 Cargo 直接拉取。组件只依赖 SDK、vendor-common 和 protocol-contract；protocol-codec、runtime-contract 和 vendor-runtime 只用于原生测试与示例。升级时同步更新 `Cargo.toml` 的所有 Stravia rev 及 `Cargo.lock`。
 
 发布工作流编译插件时不需要主仓库 checkout，但会按 `Cargo.toml` 中的同一提交 检出主仓库到 `source/StraviaPlatform`，仅用于构建共享目录工具 `stravia-tools`（`plugin-catalog` 子命令）。因此无需 `STRAVIA_PLATFORM_REF` 变量，目录工具与插件依赖也不会漂移；仍须配置 `HOST_VERSION_REQ` 与签名密钥。
 
@@ -342,10 +342,10 @@ vendor/             消息编译器与第三方许可证
 
 ## 变更记录
 
-### 0.4.0（未发布）
+### 0.4.0（2026-12-17）
 
 - 对齐 Qoder CLI 1.1.112 两区隔离采集；推理请求同步官方认证 WASM 无 UMID 回退语义，补充 `Cosy-MachineToken`（机器 UUID）和 `Cosy-MachineType: 5`。Global 旧连接请把地址改为 `https://api.qoder.sh`。思考参数改用宿主目标映射，重新同步模型以获取最新的档位限制。
-- 固定到 [StraviaPlatform dev `9666a302`](https://github.com/Stravia-AI/StraviaPlatform/commit/9666a302730c6e7d1d97c80412b0fdda9e238366)，改用宿主的标准协议编解码和流式响应累积。请升级配套宿主并重新安装组件，旧宿主无法加载新的 Codec 和 Platform 接口。
+- 固定到 [StraviaPlatform v0.8.0-beta.1 `54ffea6c`](https://github.com/Stravia-AI/StraviaPlatform/commit/54ffea6ce49d2217486bdf13b303a8417ed74303)，改用宿主的标准协议编解码和流式响应累积。插件市场声明的宿主范围为 `>=0.8.0-beta.1, <0.9.0`；仍使用 Stravia 0.7.x 时请保留上一版插件。
 
 ### 0.3.0
 
