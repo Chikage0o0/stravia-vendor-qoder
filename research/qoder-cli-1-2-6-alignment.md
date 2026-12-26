@@ -37,8 +37,8 @@
 
 每次工具续接沿用提示组，`request_set_id == business.id`，`request_id == chat_record_id`；同一实验内机器标识保持不变。实际测试的是交互回退后修改输入，不是独立 `--retry` 开关；`rollback` 是版本回滚，未执行。插件只序列化宿主传入的历史，不自行重放被裁掉的推理。
 
-## SDK 与待决事项
+## SDK 与宿主轨迹轮换
 
 `54ffea6ce` 的 `ProviderSnapshot.operation_metadata` 是键值表，不是三个专有 WIT 字段。`stravia-vendor-common/src/common.rs` 只有 `session_affinity(&ProviderSnapshot) -> Option<&str>`，旧宿主未注入轨迹世代和执行种子。对照 StraviaPlatform `16f6efc09`：`stravia-core/src/plugin/trajectory.rs` 负责派生和注入；common 新增 `trajectory_epoch(&ProviderSnapshot) -> u64`（缺失或非法为 0）及 `execution_session_id(&ProviderSnapshot) -> Option<&str>`（校验规范小写 UUID）。两个版本间 SDK `wit/` 目录无差异，不代表 Rust 接口或整个运行时兼容。
 
-按约束保持 `Cargo.toml`、`Cargo.lock` 与现有身份映射不变。**本次未实现 A→B→A 轮换**：CLI 的交互分支不等于宿主切换连接。升级需共同锁定所有 Stravia 依赖并验证宿主确实提供两键；届时 epoch 0 沿用完整 `client_conversation_id` 与 `qoder-session-v1\0` 的原映射，epoch ≥ 1 用已验证的 `execution_session_id` 作为同一 `native_id` 编码器的输入，绝不直接发送种子；缺少合法种子的策略需另行决定。`user_prompt_id` 保持独立。部署需重新构建导入 Wasm，重新同步目录才能获得新的默认窗口与推理能力元数据。
+保持 `Cargo.toml`、`Cargo.lock` 固定，直接读取 `operation_metadata`。CLI 的交互分支不等于宿主切换连接：宿主负责 A→B→A 时逐次递增世代并派生新种子。插件在世代缺省或为 0 时沿用完整 `client_conversation_id` 与 `qoder-session-v1\0` 的原映射，在世代 ≥ 1 时将规范小写 UUID `execution_session_id` 交给同一 `native_id` 编码器，不直接发送种子。与新版 common 的缺省处理不同，显式非法世代或切换后种子缺失、非法时，每次请求新建随机 v4，不复用原会话。`user_prompt_id` 保持独立。离线 Wasm 契约用合成元数据覆盖以上分支；未注入新键的旧宿主不能主动触发轮换。部署需重新构建导入 Wasm，重新同步目录才能获得新的默认窗口与推理能力元数据。

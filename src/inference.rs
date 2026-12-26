@@ -2,7 +2,7 @@
 use crate::{PROTOCOL, Region, auth, protocol};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{borrow::Cow, time::Duration};
+use std::{borrow::Cow, collections::BTreeMap, time::Duration};
 use stravia_protocol_contract::protocol::ir::response::RESPONSE_HISTORY_GROUP_META;
 use stravia_protocol_contract::protocol::ir::{
     AiRequest, CacheTtl, ContentBlock, MediaSource, MessageContent, Role, ToolChoice,
@@ -38,17 +38,14 @@ pub(crate) fn execute(
             "invalid Qoder model options",
         ));
     }
-    let identity_id = |key, domain| {
+    let session = session_id(&provider.operation_metadata);
+    let request_set_id = native_or_fresh(
+        b"qoder-prompt-v1\0",
         provider
             .operation_metadata
-            .get(key)
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-            .map(|id| native_id(domain, id))
-            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string())
-    };
-    let session = identity_id("client_conversation_id", b"qoder-session-v1\0".as_slice());
-    let request_set_id = identity_id("user_prompt_id", b"qoder-prompt-v1\0".as_slice());
+            .get("user_prompt_id")
+            .and_then(Value::as_str),
+    );
     let model_config = provider
         .model_metadata
         .as_ref()
@@ -122,6 +119,33 @@ pub(crate) fn execute(
         .map_err(CodecError::into_response_plugin_error)?;
     host.emit_raw_completed(&complete)?;
     Ok(OperationOutput::InferRaw(complete))
+}
+
+fn session_id(metadata: &BTreeMap<String, Value>) -> String {
+    // 旧宿主缺键等同首代；世代非法或已切换但种子不可用时，禁止复用旧会话。
+    let epoch = metadata
+        .get("trajectory_epoch")
+        .map_or(Some(0), Value::as_u64);
+    let seed = match epoch {
+        Some(0) => metadata
+            .get("client_conversation_id")
+            .and_then(Value::as_str),
+        Some(_) => metadata
+            .get("execution_session_id")
+            .and_then(Value::as_str)
+            .filter(|id| {
+                id.len() == 36
+                    && uuid::Uuid::parse_str(id).is_ok_and(|uuid| uuid.to_string() == *id)
+            }),
+        None => None,
+    };
+    native_or_fresh(b"qoder-session-v1\0", seed)
+}
+
+fn native_or_fresh(domain: &[u8], seed: Option<&str>) -> String {
+    seed.filter(|id| !id.is_empty())
+        .map(|id| native_id(domain, id))
+        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string())
 }
 
 fn native_id(domain: &[u8], source: &str) -> String {
@@ -439,16 +463,21 @@ fn project_request(request: &AiRequest, supports_vision: bool) -> Result<Value, 
                 row["tool_call_id"] = json!(id);
             }
         }
-        // 1.2.6 的 wI 保留用户块；MG 拼合助手文本并把缓存控制提升到消息层。
-        row["content"] = if first.role == Role::Assistant {
+        // 用户保留块；助手和纯文本工具消息把缓存控制提升到消息层。
+        let collapsed = match first.role {
+            Role::Assistant => Some(text.concat()),
+            Role::Tool if !contents.is_empty() => tool_text(&contents),
+            _ => None,
+        };
+        row["content"] = if let Some(value) = collapsed {
             if let Some(cache) = contents.iter().rev().find_map(|p| p.get("cache_control")) {
                 row["cache_control"] = cache.clone();
             }
-            json!(text.concat())
-        } else if !contents.is_empty() {
-            json!(contents)
+            Value::String(value)
+        } else if contents.is_empty() {
+            Value::String(text.concat())
         } else {
-            json!(text.concat())
+            json!(contents)
         };
         if !reasoning_text.is_empty() {
             if row.get("reasoning_item").is_none() {
@@ -624,15 +653,14 @@ fn remote_result(
             _ => return Err(unsupported_request()),
         }
     }
-    if wire.iter().any(|part| part["type"] == "image_url") {
-        Ok(json!(wire))
-    } else {
-        Ok(json!(
-            wire.iter()
-                .filter_map(|part| part["text"].as_str())
-                .collect::<String>()
-        ))
-    }
+    Ok(match tool_text(&wire) {
+        Some(text) => Value::String(text),
+        None => Value::Array(wire),
+    })
+}
+
+fn tool_text(parts: &[Value]) -> Option<String> {
+    parts.iter().map(|part| part["text"].as_str()).collect()
 }
 
 fn unsupported_request() -> PluginError {
@@ -1611,6 +1639,54 @@ mod tests {
     }
 
     #[test]
+    fn chat_tool_blocks_fold_text_and_keep_images_and_cache() {
+        let endpoint = common::endpoint("openai-compatible").unwrap();
+        let transform = ProtocolTransform::global()
+            .bind(endpoint, endpoint)
+            .unwrap();
+        let mut request = transform.decode_request(json!({"model":"auto","messages":[
+            {"role":"tool","tool_call_id":"call_a","content":[{"type":"text","text":"alpha"},{"type":"text","text":"beta"}]},
+            {"role":"user","content":"continue"}
+        ]})).unwrap();
+        let project = |request: &AiRequest, vision| {
+            build_body(
+                project_request(request, vision).unwrap(),
+                "auto",
+                "system",
+                "session",
+                Region::Cn,
+                None,
+            )
+            .unwrap()["messages"][0]
+                .clone()
+        };
+        let text = project(&request, false);
+        assert_eq!(
+            text,
+            json!({"role":"tool","tool_call_id":"call_a","content":"alphabeta"})
+        );
+        request.items[0].content = serde_json::from_value(json!([
+            {"type":"text","text":"prefix:"},
+            {"type":"image","source":{"type":"url","url":"https://example.invalid/a.png"}},
+            {"type":"text","text":"suffix","cache_control":{"ttl":"ephemeral1h","breakpoint_priority":1}}
+        ])).unwrap();
+        let degraded = project(&request, false);
+        assert_eq!(
+            degraded["content"],
+            "prefix:[Image omitted: the current model does not support image input. Ask the user to switch to a vision-capable model if the image content is needed.]suffix"
+        );
+        assert_eq!(
+            degraded["cache_control"],
+            json!({"type":"ephemeral","ttl":"1h"})
+        );
+        assert!(degraded.get("contents").is_none());
+        let vision = project(&request, true);
+        assert_eq!(vision["content"][1]["type"], "image_url");
+        assert_eq!(vision["content"], vision["contents"]);
+        assert!(vision.get("cache_control").is_none());
+    }
+
+    #[test]
     fn tool_result_parts_keep_payload_without_extra_transport_fields() {
         let result = remote_result(&json!([
             {"type":"text","text":"result","cache_control":{"type":"ephemeral"},"extra":"ignored"},
@@ -1649,6 +1725,50 @@ mod tests {
         );
         assert_eq!(body["session_id"], "host-session");
         assert_ne!(body["business"]["id"], "client-business");
+    }
+
+    #[test]
+    fn trajectory_rotates_only_from_canonical_execution_seeds() {
+        let seed = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+        let mut meta = BTreeMap::from([
+            ("client_conversation_id".into(), json!("user-run-a")),
+            ("execution_session_id".into(), json!(seed)),
+        ]);
+        let legacy = session_id(&meta);
+        assert_eq!(legacy, "df352d67-b004-4662-8b31-494dc95f5c74");
+        meta.insert("trajectory_epoch".into(), json!(0));
+        assert_eq!(session_id(&meta), legacy);
+        let fresh = |metadata: &BTreeMap<String, Value>| {
+            let id = session_id(metadata);
+            assert_ne!(id, legacy);
+            assert_ne!(id, seed);
+            assert_ne!(id, session_id(metadata));
+            assert_eq!(uuid::Uuid::parse_str(&id).unwrap().get_version_num(), 4);
+        };
+        for invalid in [Value::Null, json!(-1), json!(0.0), json!("1"), json!(false)] {
+            meta.insert("trajectory_epoch".into(), invalid);
+            fresh(&meta);
+        }
+        meta.insert("trajectory_epoch".into(), json!(1));
+        assert_eq!(session_id(&meta), "d873930e-d131-4f6c-9ad9-cf45be309eed");
+        meta.insert("trajectory_epoch".into(), json!(2));
+        meta.insert(
+            "execution_session_id".into(),
+            json!("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"),
+        );
+        assert_eq!(session_id(&meta), "3d4a2453-2290-4cba-8832-9cb7c0d75f30");
+        meta.remove("execution_session_id");
+        fresh(&meta);
+        for invalid in [
+            Value::Null,
+            json!(1),
+            json!(seed.to_uppercase()),
+            json!(seed.replace('-', "")),
+            json!("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaag"),
+        ] {
+            meta.insert("execution_session_id".into(), invalid);
+            fresh(&meta);
+        }
     }
 
     #[test]

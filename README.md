@@ -150,7 +150,7 @@ CN 和 global native 的一次合成交互各观察到主请求、标题和建�
 
 | 字段 | 官方生命周期 | 插件来源与行为 |
 |---|---|---|
-| `session_id` | 会话启动时新建，恢复会话沿用 | 确定性映射宿主 `operation_metadata.client_conversation_id`；缺失、空串或非字符串时新建随机 v4 |
+| `session_id` | 会话启动时新建，恢复会话沿用 | 宿主 `trajectory_epoch` 缺省或为 0 时映射 `client_conversation_id`，正整数时映射 `execution_session_id`；世代非法或对应种子不可用则单次随机 v4 |
 | `request_id` = `chat_record_id` | 每个模型请求新建；CLI 内部连接重试重新生成 | 每次 Infer 新建一枚 v4，两字段同值 |
 | `request_set_id` | 每次用户提示预分配，工具轮次、压缩、重试共用；子代理另建 | 确定性映射宿主 `operation_metadata.user_prompt_id`；缺失、空串或非字符串时新建随机 v4 |
 | `business.id` | 主路径取同一提示的 `request_set_id`；特定回放路径独立新建 | 与本次 `request_set_id` 同值 |
@@ -159,13 +159,13 @@ CN 和 global native 的一次合成交互各观察到主请求、标题和建�
 宿主在可信提示准入过程中生成会话和提示 ID，分别在同一会话及同一提示的多次模型调用间复用。插件分别计算：
 
 ```text
-SHA-256(b"qoder-session-v1\0" || client_conversation_id 的完整 UTF-8 字节)
+SHA-256(b"qoder-session-v1\0" || 当前世代会话种子的完整 UTF-8 字节)
 SHA-256(b"qoder-prompt-v1\0" || user_prompt_id 的完整 UTF-8 字节)
 → 各取前 16 字节，设置 UUID v4 版本位与 RFC variant 位
 → 小写、带横线的 36 字符 UUID
 ```
 
-命名域末尾是真实 NUL 字节。不 trim、不改大小写、不解码十六进制；完整字节参与，两个域彼此独立。此映射是插件的确定性转换，不是官方算法；从旧版 `session_affinity` 切换来源会改变既有上游会话身份。缺少可信宿主字段时分别使用随机值，不从客户端自报的 canonical `parameters.session` 或用于传输复用的 `transport_affinity` 猜造身份。
+命名域末尾是真实 NUL 字节。切换连接后只接受宿主注入的 36 字符规范小写 UUID 作为会话种子，不直接发送，不回退到旧对话 ID。不 trim、不改大小写、不解码十六进制；完整字节参与，两个域彼此独立。此映射是插件的确定性转换，不是官方算法；从旧版 `session_affinity` 切换来源会改变既有上游会话身份。缺少可信宿主字段时分别使用随机值，不从客户端自报的 canonical `parameters.session` 或用于传输复用的 `transport_affinity` 猜造身份。
 
 每次推理还创建独立的 `business` 上下文，包含 CLI 产品/协议版本、`agent` 类型、`request_set_id` 同值的业务 ID、所选模型的 `model_key`、开始时间和阶段（以工具结果续接时为 `processing`，其他为 `start`）。`model_key` 来自 1.1.75 默认交互 PTY 的合成主请求观察；较早的孤立构造器夹具未建立该生命周期。标题取当前提示的有效 Unicode 前缀，最长 10 个 UTF-16 单元，不生成半个代理对。该对象是上游业务路由所需的请求组成部分，不是可随意省略的日志字段；插件不额外调用业务上报服务。此对齐不证明任何真实上游 403 的原因或业务成功。
 

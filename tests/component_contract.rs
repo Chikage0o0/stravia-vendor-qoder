@@ -2694,9 +2694,52 @@ async fn native_identity_lifecycle_boundary_contract() {
             (Some(json!(["user-run-a"])), None, None),
             (None, None, None),
         ];
+        let first_seed = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+        let second_seed = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+        let legacy_session = "df352d67-b004-4662-8b31-494dc95f5c74";
+        // 同一对话、同一提示的 A → B → A，预期值独立于插件实现。
+        let trajectory = [
+            (
+                json!({"trajectory_epoch":0,"execution_session_id":first_seed}),
+                Some(legacy_session),
+            ),
+            (
+                json!({"trajectory_epoch":1,"execution_session_id":first_seed}),
+                Some("d873930e-d131-4f6c-9ad9-cf45be309eed"),
+            ),
+            (
+                json!({"trajectory_epoch":2,"execution_session_id":second_seed}),
+                Some("3d4a2453-2290-4cba-8832-9cb7c0d75f30"),
+            ),
+            (json!({"trajectory_epoch":1}), None),
+            (json!({"trajectory_epoch":1}), None),
+            (
+                json!({"trajectory_epoch":2,"execution_session_id":second_seed.to_uppercase()}),
+                None,
+            ),
+            (
+                json!({"trajectory_epoch":"1","execution_session_id":first_seed}),
+                None,
+            ),
+            (json!({"trajectory_epoch":null}), None),
+        ];
+        let cases =
+            cases
+                .into_iter()
+                .map(|case| (case, json!({})))
+                .chain(trajectory.into_iter().map(|(metadata, expected)| {
+                    (
+                        (
+                            Some(json!("user-run-a")),
+                            expected,
+                            Some("2404ee96-41bb-41d6-807b-cd3fbae78dfb"),
+                        ),
+                        metadata,
+                    )
+                }));
         let mut fresh_sessions = std::collections::BTreeSet::new();
         let mut fresh_prompts = std::collections::BTreeSet::new();
-        for (index, (affinity, expected, expected_prompt)) in cases.iter().enumerate() {
+        for (index, ((affinity, expected, expected_prompt), metadata)) in cases.enumerate() {
             if index == 2 {
                 // 令牌轮换不能改变同一宿主作用域的会话身份，也不能重用请求级 ID。
                 let rotated = format!("synthetic-identity-rotated-{reload}");
@@ -2721,6 +2764,8 @@ async fn native_identity_lifecycle_boundary_contract() {
             }
             let mut call = provider.clone();
             call.operation_metadata.remove("client_conversation_id");
+            call.operation_metadata
+                .extend(metadata.as_object().unwrap().clone());
             if let Some(value) = affinity {
                 call.operation_metadata
                     .insert("client_conversation_id".into(), value.clone());
@@ -2772,13 +2817,18 @@ async fn native_identity_lifecycle_boundary_contract() {
             assert_eq!(parsed.hyphenated().to_string(), session, "case {index}");
             assert_eq!(parsed.get_version_num(), 4, "case {index}");
             match expected {
-                Some(expected) => assert_eq!(session, *expected, "case {index} reload {reload}"),
-                None => assert!(
-                    fresh_sessions.insert(session.to_owned()),
-                    "case {index}: unusable affinity must create a fresh session"
-                ),
+                Some(expected) => assert_eq!(session, expected, "case {index} reload {reload}"),
+                None => {
+                    assert_ne!(session, legacy_session);
+                    assert!(
+                        fresh_sessions.insert(session.to_owned()),
+                        "case {index}: unusable affinity must create a fresh session"
+                    );
+                }
             }
             for forged in [
+                first_seed,
+                second_seed,
                 "client-session",
                 "client-controlled-session",
                 "client-request",
@@ -2800,7 +2850,7 @@ async fn native_identity_lifecycle_boundary_contract() {
             assert!(seen_requests.insert(body["request_id"].as_str().unwrap().to_owned()));
             let prompt = body["request_set_id"].as_str().unwrap();
             match expected_prompt {
-                Some(expected) => assert_eq!(prompt, *expected, "case {index} reload {reload}"),
+                Some(expected) => assert_eq!(prompt, expected, "case {index} reload {reload}"),
                 None => assert!(
                     fresh_prompts.insert(prompt.to_owned()),
                     "case {index}: unusable prompt must create a fresh ID"
