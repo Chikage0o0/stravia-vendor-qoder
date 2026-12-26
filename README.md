@@ -50,7 +50,7 @@
 ```bash
 export STRAVIA_TOOLS=/absolute/path/to/stravia-tools
 export HOST_VERSION_REQ='>=0.8.0-beta.1, <0.9.0'
-export REPOSITORY_ID=1403877632 RELEASE_TAG=v0.4.0
+export REPOSITORY_ID=1403877632 RELEASE_TAG=v0.5.0
 export PUBLISHED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 export PLUGIN_SIGNING_KEY_FILE=/secure/test-minisign.key
 export PLUGIN_PUBLIC_KEY_FILE=/secure/test-minisign.pub
@@ -58,7 +58,7 @@ export PLUGIN_SIGNING_PASSWORD='<test password>'
 task dist
 ```
 
-`task dist` 构建组件，使用共享工具读取真实 descriptor、生成并回环验证 level-19 单 frame Zstd 和 v2 目录，然后用独立 Minisign 密钥签名并验签，核对压缩资产大小和摘要。输出为 `dist/stravia-vendor-qoder-v0.4.0.wasm.zst`、`stravia-plugin-catalog.json`、`.json.minisig`、`stravia-plugin-catalog.pub` 和三个许可证文件；不发布原始 `.wasm` 或 `SHA256SUMS`。成功验签后，脚本清理旧入口生成的 `dist/stravia-vendor-qoder-v*.wasm` 和 `dist/SHA256SUMS`，其余用户文件保留。发布时 tag 必须与 Cargo 版本一致，时间必须为 RFC 3339，宿主范围必须由维护者明确评估。
+`task dist` 构建组件，使用共享工具读取真实 descriptor、生成并回环验证 level-19 单 frame Zstd 和 v2 目录，然后用独立 Minisign 密钥签名并验签，核对压缩资产大小和摘要。输出为 `dist/stravia-vendor-qoder-v0.5.0.wasm.zst`、`stravia-plugin-catalog.json`、`.json.minisig`、`stravia-plugin-catalog.pub` 和三个许可证文件；不发布原始 `.wasm` 或 `SHA256SUMS`。成功验签后，脚本清理旧入口生成的 `dist/stravia-vendor-qoder-v*.wasm` 和 `dist/SHA256SUMS`，其余用户文件保留。发布时 tag 必须与 Cargo 版本一致，时间必须为 RFC 3339，宿主范围必须由维护者明确评估。
 
 GitHub 发布前须配置 repository variables `HOST_VERSION_REQ`、`STRAVIA_PLUGIN_CATALOG_PUBLIC_KEY`（完整公钥文本），以及 secrets `STRAVIA_PLUGIN_CATALOG_SIGNING_KEY`（配对的加密私钥文本）、`STRAVIA_PLUGIN_CATALOG_SIGNING_PASSWORD`。插件目录密钥独立于 Desktop updater；生产密钥在受控离线环境生成和保管，勿使用测试密钥。工作流按 tag checkout 本仓库，并按 `Cargo.toml` 固定的 Platform 提交 checkout 主仓库，构建共享工具和组件、运行现有测试、生成并验签目录，以明确文件清单创建 draft；下载并核对实际资产和签名后才公开。已有同 tag Release 不覆盖，失败保留 draft 供人工处理。历史 Release 不补造目录或签名。
 
@@ -343,6 +343,11 @@ vendor/             消息编译器与第三方许可证
 ```
 
 ## 变更记录
+
+### 0.5.0（2026-12-26）
+
+- 对齐 CN 和 Global 的 Qoder CLI 1.2.6 请求、模型目录、TLS 握手和并行工具续接。
+- 隔离跨连接会话，修复工具结果中的文本折叠、图片保留和缓存标记处理。宿主范围仍为 `>=0.8.0-beta.1, <0.9.0`。
 
 ### 0.4.0（2026-12-17）
 
