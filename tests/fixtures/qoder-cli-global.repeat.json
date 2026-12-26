@@ -1,8 +1,8 @@
 {
   "provenance": {
-    "product_version": "1.1.112",
+    "product_version": "1.2.6",
     "site": "global",
-    "executable_sha256": "b96f874a67b1cff696cbae9656b848598fbcb6d330ab08c7bdeeeedec54e72f4",
+    "executable_sha256": "19efd900abc4ba7fca43eecb0a0e1ce0b949f2957e0881994ececdb7b83622fd",
     "runtime": "official-native",
     "runtime_versions": {
       "bun": "1.4.4",
@@ -10,11 +10,11 @@
     },
     "client": "Official Qoder CLI standalone",
     "mode": "default interactive",
-    "connection_id": 19,
+    "connection_id": 28,
     "selection": "Unique inference with synthetic prompt marker and nonempty tools; TLS 1.3 tickets disabled on the loopback server.",
     "capture_script": "stravia-vendor-qoder/scripts/capture_official_cli.py",
     "limitations": "Synthetic account and loopback-only service, not real upstream success. SNI values and private HTTP values omitted; TLS extension payload bytes not retained.",
-    "captured": "2026-12-15"
+    "captured": "2026-12-26"
   },
   "clienthello": {
     "legacy_version": 771,
@@ -236,7 +236,7 @@
       },
       {
         "name": "Cosy-Version",
-        "value": "1.1.112"
+        "value": "1.2.6"
       },
       {
         "name": "Login-Version",

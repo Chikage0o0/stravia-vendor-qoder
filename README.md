@@ -89,27 +89,27 @@ python3 scripts/vendor_alignment.py \
 
 ### 官方 CLI 隔离捕获
 
-2026-12-15 核对两地默认安装入口：[CN 最新清单](https://static.qoder.com.cn/qoder-cli-cn/channels/manifest.json)与 [Global 最新清单](https://qoder-ide.oss-accelerate.aliyuncs.com/qodercli/channels/manifest.json) 均指向 2026-12-14 发布的 `1.1.112`，Linux amd64 归档摘要与版本清单一致。
+2026-12-26 核对两区[CN 最新清单](https://static.qoder.com.cn/qoder-cli-cn/channels/manifest.json)与 [Global 最新清单](https://qoder-ide.oss-accelerate.aliyuncs.com/qodercli/channels/manifest.json)，均指向 2026-12-25 发布的 `1.2.6`。Linux amd64 归档摘要与版本清单一致，详见[隔离抓包与会话实验](research/qoder-cli-1-2-6-alignment.md)。
 
-使用 Linux 交互终端，需 `unshare`、`mount`、`ip`、`openssl` 和可用的 user/mount/network namespace。官方默认安装路径提供原生 standalone，和 npm 包在 Node 中运行是不同入口，不应混为同一指纹。下面使用官方 1.1.112 Linux amd64 发行物；脚本对提取后的可执行文件校验版本及固定 SHA-256，并要求 `--site` 与发行物一致：
+使用 Linux 交互终端，需 `unshare`、`mount`、`ip`、`openssl` 和可用的 user/mount/network namespace。官方默认安装路径提供原生 standalone，和 npm 包在 Node 中运行是不同入口，不应混为同一指纹。下面使用官方 1.2.6 Linux amd64 发行物；脚本对提取后的可执行文件校验版本及固定 SHA-256，并要求 `--site` 与发行物一致：
 
-- CN：官方[安装脚本](https://qoder.com.cn/install)指向 `https://static.qoder.com.cn/qoder-cli-cn`；[1.1.112 manifest](https://static.qoder.com.cn/qoder-cli-cn/channels/1.1.112/manifest.json) 中 `qoderclicn-linux-x64.tar.gz` 的 SHA-256 为 `461be61e1f52a30145d648233da13da86c8834c3299545a595f0c3ee5e83715d`；提取出的 `qoderclicn` 为 `2ec93f2075e88c4fb8f03db4075c434db8bc7abbc13515f6ac206d05c505f95f`。
-- Global：官方[安装脚本](https://qoder.com/install)指向 `https://qoder-ide.oss-accelerate.aliyuncs.com/qodercli`；[1.1.112 manifest](https://qoder-ide.oss-accelerate.aliyuncs.com/qodercli/channels/1.1.112/manifest.json) 中 `qodercli-linux-x64.tar.gz` 的 SHA-256 为 `4fa48ca8b40217e02a2f33848d0a4dd3977ad279169f80e06afa93d78da90ef2`；提取出的 `qodercli` 为 `b96f874a67b1cff696cbae9656b848598fbcb6d330ab08c7bdeeeedec54e72f4`。
+- CN：官方[安装脚本](https://qoder.com.cn/install)指向 `https://static.qoder.com.cn/qoder-cli-cn`；[1.2.6 manifest](https://static.qoder.com.cn/qoder-cli-cn/channels/1.2.6/manifest.json) 中 `qoderclicn-linux-x64.tar.gz` 的 SHA-256 为 `25638ac73809e5a48d93adee11e894325cab918879215018c5ebee3d374efbf8`；提取出的 `qoderclicn` 为 `0a0812f44826a1913c3ddfb6014e55282dc477a9b7ca243eac2216551a63d342`。
+- Global：官方[安装脚本](https://qoder.com/install)指向 `https://qoder-ide.oss-accelerate.aliyuncs.com/qodercli`；[1.2.6 manifest](https://qoder-ide.oss-accelerate.aliyuncs.com/qodercli/channels/1.2.6/manifest.json) 中 `qodercli-linux-x64.tar.gz` 的 SHA-256 为 `c567733e1f45b5d3da5b6428c384578d0161d6b68459c8d08889cbc9b13fb0ac`；提取出的 `qodercli` 为 `19efd900abc4ba7fca43eecb0a0e1ce0b949f2957e0881994ececdb7b83622fd`。
 
 ```sh
 # 从相应官方 manifest 下载并校验压缩包、提取后，二选一：
 python3 scripts/capture_official_cli.py --executable /path/to/qoderclicn \
-  --site cn --version 1.1.112 --no-refresh-fixture --temp-parent /dev/shm \
+  --site cn --version 1.2.6 --no-refresh-fixture --temp-parent /dev/shm \
   --output /private/qoder-cn-summary.json
 python3 scripts/capture_official_cli.py --executable /path/to/qodercli \
-  --site global --version 1.1.112 --no-refresh-fixture --temp-parent /dev/shm \
+  --site global --version 1.2.6 --no-refresh-fixture --temp-parent /dev/shm \
   --output /private/qoder-global-summary.json
 # npm 包的不同 Node 入口仍可单独观察：
 python3 scripts/capture_official_cli.py --package /path/to/extracted/package \
   --version 1.1.75 --node /path/to/node --output /private/qoder-npm-summary.json
 ```
 
-脚本创建自动清理的私有临时 HOME（`--temp-parent` 可指定其父目录；`/dev/shm` 在可用时为 tmpfs），在独立网络命名空间只启用 loopback，并将官方域名指向本地合成 TLS 服务。终端内走默认交互 PTY：仅输入合成内容，选择登录及信任临时目录，完成后用 `/exit` 退出；不要粘贴密码或真实令牌。`--no-refresh-fixture` 不在合成设备授权中提供 refresh token，并对主请求及辅助请求提供直接合成应答；它**不限制请求次数**。默认不加该选项时的 Read 工具续接也是合成数据。
+脚本创建自动清理的私有临时 HOME（`--temp-parent` 可指定其父目录；`/dev/shm` 在可用时为 tmpfs），在独立网络命名空间只启用 loopback，并将官方域名指向本地合成 TLS 服务。终端内走默认交互 PTY：仅输入合成内容，选择登录及信任临时目录，完成后用 `/exit` 退出；不要粘贴密码或真实令牌。`--no-refresh-fixture` 不在合成设备授权中提供 refresh token，并对主请求及辅助请求提供直接合成应答；它**不限制请求次数**。不加该选项并输入 `QODER_SYNTHETIC_CAPTURE_MARKER_8274` 时，mock 在首次携带该标记和非空工具声明的请求中返回推理块及两次并行 Read，只读取临时工作区的 `a.txt` 和 `b.txt`。
 
 `--restore-readonly` 在第一轮合成登录退出后，对合成 auth 目录作只读 bind mount 并重启默认交互 CLI；第二轮也须退出。可同时加 `--sdk-auth-interactive`，仅在第二轮设置内容为 `{"type":"qodercli"}` 的无令牌 SDK payload，用于观察是否实际初始化该上下文；该选项要求 `--restore-readonly`。CN native 1.1.75 合成实测中默认交互没有消费该 payload，也没有建立 SDK 的 read-only/`refreshStrategy: none` 上下文，而是正常恢复本地会话。SDK 的 print/stream-json 路径与默认交互不同，不能据此声称等价；payload 读取器会记录前 32 字节，绝不能把凭据写进去。
 
@@ -167,7 +167,7 @@ SHA-256(b"qoder-prompt-v1\0" || user_prompt_id 的完整 UTF-8 字节)
 
 命名域末尾是真实 NUL 字节。不 trim、不改大小写、不解码十六进制；完整字节参与，两个域彼此独立。此映射是插件的确定性转换，不是官方算法；从旧版 `session_affinity` 切换来源会改变既有上游会话身份。缺少可信宿主字段时分别使用随机值，不从客户端自报的 canonical `parameters.session` 或用于传输复用的 `transport_affinity` 猜造身份。
 
-每次推理还创建独立的 `business` 上下文，包含 CLI 产品/协议版本、`agent` 类型、`request_set_id` 同值的业务 ID、所选模型的 `model_key`、开始时间和 `start` 阶段。`model_key` 来自 1.1.75 默认交互 PTY 的合成主请求观察；较早的孤立构造器夹具未建立该生命周期。标题取当前提示的有效 Unicode 前缀，最长 10 个 UTF-16 单元，不生成半个代理对。该对象是上游业务路由所需的请求组成部分，不是可随意省略的日志字段；插件不额外调用业务上报服务。此对齐不证明任何真实上游 403 的原因或业务成功。
+每次推理还创建独立的 `business` 上下文，包含 CLI 产品/协议版本、`agent` 类型、`request_set_id` 同值的业务 ID、所选模型的 `model_key`、开始时间和阶段（以工具结果续接时为 `processing`，其他为 `start`）。`model_key` 来自 1.1.75 默认交互 PTY 的合成主请求观察；较早的孤立构造器夹具未建立该生命周期。标题取当前提示的有效 Unicode 前缀，最长 10 个 UTF-16 单元，不生成半个代理对。该对象是上游业务路由所需的请求组成部分，不是可随意省略的日志字段；插件不额外调用业务上报服务。此对齐不证明任何真实上游 403 的原因或业务成功。
 
 推理直接投影 canonical IR，不再借用会拆分和重排并行历史的 OpenAI 编码器。工具结果错误标记和显式缓存提示仅在输入 IR 中存在时保留；若入口 codec 已丢弃标记或将带提示的文本块折叠为字符串，插件无法恢复原始客户端 wire 信息。白名单外的请求选项静默忽略，不发送、不告警，也不因为这些选项拒绝推理；非法凭据、区域、配置和无法表达的实际消息内容仍明确报错。
 
@@ -175,7 +175,7 @@ SHA-256(b"qoder-prompt-v1\0" || user_prompt_id 的完整 UTF-8 字节)
 
 ### 请求白名单
 
-依据官方 CLI `1.1.75` 的完整正常链 `bg → u3e/BKl → XQA → Sft → HYi → hVl/IVl → E6n → sendRemoteChatAsk` 逐字段生成请求，不把入口请求或模型目录对象整体复制到上游：
+依据官方 CLI `1.2.6` 的 `dh` 请求构造器和隔离采样逐字段生成请求，不把入口请求或模型目录对象整体复制到上游：
 
 - `parameters` 仅允许 `temperature`、`top_p`、`top_k`、`max_tokens`、`reasoning_effort`、`enable_thinking`、`preserve_thinking`、`context_length`、`tool_choice`。许可不代表当前 canonical IR 能表达每一项；现有入口映射 generation、reasoning、Anthropic `top_k` 和工具选择，保留既有输出上限及思考开关规则。
 - `seed`、`stop`、`presence_penalty`、`frequency_penalty`、`response_format`、并行工具控制、其他协议扩展及工具声明的 `strict` / `cache_control` / `meta` 静默忽略。工具参数 JSON Schema、调用参数和 JSON 工具结果属于用户负载，不按字段名递归过滤；例如 schema 中名为 `seed` 的属性仍完整保留。
@@ -192,9 +192,9 @@ SHA-256(b"qoder-prompt-v1\0" || user_prompt_id 的完整 UTF-8 字节)
 | CLI 身份与业务 | `Cosy-Business-Product`、`Cosy-Business-Type`、`Cosy-ClientType`、`Cosy-Data-Policy`、`Cosy-MachineId`、`Cosy-MachineOS`、`Cosy-MachineHostname`、`Cosy-MachineToken`、`Cosy-MachineType`、`Cosy-Scene`、`Cosy-User`、`Cosy-Version` |
 | 条件字段 | Global 推理和模型目录带 `X-Qoder-Region: 2`，CN 不带；非空组织身份的 `Cosy-Organization-Id` / `Cosy-Organization-Tags`；非空模型键的 `X-Model-Key`，来源已提供时的 `X-Model-Source`（显式空字符串保留） |
 
-模型目录、数据政策、OAuth 和额度请求继续使用各自逐字段构造的请求头与请求体，不接入客户端头透传。Fetch 默认 `User-Agent` 为 `Bun/1.4.4`；显式 JSON OpenAPI 请求保留 `qoder/1.1.112`，授权轮询使用 Fetch 默认值。业务字段按原生 Bun 顺序排序，随后追加缺省运行时字段；推理的 `Host` 与 `Content-Length` 使用空 slot，由宿主原位填写，不能由客户端参数透传。
+模型目录、数据政策、OAuth 和额度请求继续使用各自逐字段构造的请求头与请求体，不接入客户端头透传。Fetch 默认 `User-Agent` 为 `Bun/1.4.4`；显式 JSON OpenAPI 请求使用 `qoder/1.2.6`，授权轮询使用 Fetch 默认值。业务字段按原生 Bun 顺序排序，随后追加缺省运行时字段；推理的 `Host` 与 `Content-Length` 使用空 slot，由宿主原位填写，不能由客户端参数透传。
 
-2026-12-15 用官方 CN / Global standalone CLI `1.1.112` 各采集两份独立的合成登录、默认交互 PTY 和 loopback TLS 会话。两区均为 Bun `1.4.4`、Node 兼容版本 `26.3.0`。输入 `QODER_SYNTHETIC_CAPTURE_MARKER_8274`，选取同时含该标记且 `tools` 非空的唯一推理请求，而非按正文大小或顺序猜测。服务端关闭 TLS 1.3 票据签发以捕获完整握手；开启票据时另观察到恢复扩展 41。两区均使用 HTTP/1.1、`Content-Length`，完整握手签名算法新增 `0x0807` 和 `0x0603`，JA3 不变，JA4 为 `t13d1713h1_5b57614c22b0_7f527383e249`，对应 `assets/qoder-cli.json` revision 3。
+2026-12-26 用官方 CN / Global standalone CLI `1.2.6` 各采集两份独立的合成登录、默认交互 PTY 和 loopback TLS 会话。两区均为 Bun `1.4.4`、Node 兼容版本 `26.3.0`。输入 `QODER_SYNTHETIC_CAPTURE_MARKER_8274`，选取同时含该标记且 `tools` 非空的唯一推理请求，而非按正文大小或顺序猜测。服务端关闭 TLS 1.3 票据签发以捕获完整握手。两区均使用 HTTP/1.1、`Content-Length`，完整握手签名算法、JA3 不变，JA4 为 `t13d1713h1_5b57614c22b0_7f527383e249`，对应 `assets/qoder-cli.json` revision 3。
 
 实测边界：官方 `1.1.112` 认证 WASM 的 `prepareInferRequest` 默认写入 `Cosy-MachineToken`（机器 UUID）和 `Cosy-MachineType: 5`，JS 仅在原生 SGSDK UMID 桥接就绪时覆写它们并附加 `Cosy-MachineCode`；隔离离线抓包及插件均沿用该无 UMID 回退值，不采集硬件指纹也不发送 `Cosy-MachineCode`。官方轮询和 userinfo 走同区推理域名，插件保留原有 OpenAPI 授权边界，不迁移凭据或更改授权流程。合成响应不证明生产服务接受；下文 1.1.75 的正文、工具及会话对照仍属历史样本，不代表新版全量正文验证。
 
@@ -202,7 +202,9 @@ SHA-256(b"qoder-prompt-v1\0" || user_prompt_id 的完整 UTF-8 字节)
 
 重建的实际 Wasm 组件契约覆盖公共 HTTP 导入、设备授权、模型同步、Responses 文本响应、工具调用及工具续接，并独立校验请求签名和 ID 生命周期。宿主 TLS 检查直接捕获其生成的 ClientHello，与两区原生采样比较；这与完整的官方客户端／插件同 socket 业务对照不是一回事。可选 tracing、组织信息、数据政策及配置的平台身份仍存在差异。2026-11-09 使用授权来源的已有凭据和保存模型 metadata，修正 native 形状后的 CN／Global 真实推理仍返回上游 403，不能标为成功对齐；没有重置身份、刷新凭据或以合成应答替代。
 
-### 缓存键与会话键对照
+### 缓存键与会话键对照（历史样本）
+
+`1.2.6` 的文本用户消息只发 `content` 块数组，助手消息使用字符串，只有含图片时才同时保留 `contents`。缓存标记在用户内容块或助手、工具消息上；并行工具调用不再带 `index`。以下旧版差分不能作为当前正文断言。
 
 以下对照以官方 CLI `1.1.75` 的完整正常构造链为基线，不以孤立缓存函数或通用 `chat.proto` 的可选字段代替最终发送行为：
 
@@ -306,7 +308,7 @@ npx --yes --ignore-scripts rea-agents@6.7.0 --help
 
 ## 协议来源与维护
 
-当前客户端身份固定为两区官方 standalone CLI `1.1.112`。显式 OpenAPI User-Agent、`Cosy-Version`、签名 payload 和推理业务版本同步使用该值；普通 Fetch 请求使用 `Bun/1.4.4`。
+当前客户端身份固定为两区官方 standalone CLI `1.2.6`。显式 OpenAPI User-Agent、`Cosy-Version`、签名 payload 和推理业务版本同步使用该值；普通 Fetch 请求使用 `Bun/1.4.4`。
 
 npm `1.1.85` 包的离线静态检查显示其 `$br` 请求构造器仍将 `request_id` 与 `chat_record_id` 设为同值，并读取 identity 中的 `requestSetId` 和 `sessionId`；这只验证该构造点，不证明新版完整生命周期或其他协议字段一致。REA JavaScript 包分析 Evidence：`ev_1e34751ee52e7bb400adc0b1821ad9a7d3800e4bc62804e9bbd7c3f2a8ba11c6`；未运行 CLI，也未访问生产服务。
 

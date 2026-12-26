@@ -1,3 +1,12 @@
+#![cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        unused_imports,
+        reason = "示例复用组件契约的离线宿主，非测试构建不调用其余测试辅助代码"
+    )
+)]
+
 include!("../tests/component_contract.rs");
 use std::io::Write;
 

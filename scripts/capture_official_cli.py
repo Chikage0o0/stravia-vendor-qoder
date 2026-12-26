@@ -19,14 +19,14 @@ so never put credentials in the payload file.
 
 The separately branded CN CLI is distributed by the official installer at
 https://qoder.com.cn/install, whose base is static.qoder.com.cn/qoder-cli-cn.
-Its 1.1.112 manifest at /channels/1.1.112/manifest.json identifies the linux
+Its 1.2.6 manifest at /channels/1.2.6/manifest.json identifies the linux
 amd64 archive qoderclicn-linux-x64.tar.gz with SHA-256
-461be61e1f52a30145d648233da13da86c8834c3299545a595f0c3ee5e83715d.
-The global 1.1.112 Linux amd64 standalone archive is independently listed by
+25638ac73809e5a48d93adee11e894325cab918879215018c5ebee3d374efbf8.
+The global 1.2.6 Linux amd64 standalone archive is independently listed by
 https://qoder.com/install and its versioned manifest at
-https://qoder-ide.oss-accelerate.aliyuncs.com/qodercli/channels/1.1.112/manifest.json;
+https://qoder-ide.oss-accelerate.aliyuncs.com/qodercli/channels/1.2.6/manifest.json;
 its archive SHA-256 is
-4fa48ca8b40217e02a2f33848d0a4dd3977ad279169f80e06afa93d78da90ef2.
+c567733e1f45b5d3da5b6428c384578d0161d6b68459c8d08889cbc9b13fb0ac.
 The --executable option runs the verified CN or global native binary only
 inside the isolated synthetic network namespace; it is not a live probe.
 """
@@ -219,7 +219,7 @@ def read_request_body(stream, prefix, length, chunked):
             raise ValueError('invalid HTTP chunk terminator')
 
 
-SCHEMA_KEYS = frozenset('request_id request_set_id session_id chat_record_id stream chat_task chat_context text features extra context modelConfig key is_reasoning originalContent chatPrompt imageUrls is_reply is_retry source version agent_id task_id session_type aliyun_user_type business id type stage model messages role content tool_calls tool_call_id function name arguments parameters properties required items description thinking tools data input max_tokens temperature top_p user_prompt_id'.split())
+SCHEMA_KEYS = frozenset('request_id request_set_id session_id chat_record_id stream chat_task chat_context text features extra context modelConfig key is_reasoning originalContent chatPrompt imageUrls is_reply is_retry source version agent_id task_id session_type aliyun_user_type business id type stage model messages role content tool_calls tool_call_id function name arguments parameters properties required items description thinking tools data input max_tokens temperature top_p user_prompt_id context_length model_config model_key system contents cache_control reasoning_content reasoning_item summary is_error'.split())
 BODY_ALPHABET = b'_doRTgHZBKcGVjlvpC,@aFSx#DPuNJme&i*MzLOEn)sUrthbf%Y^w.(kIQyXqWA!$'
 STANDARD_ALPHABET = b'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/='
 
@@ -262,20 +262,8 @@ def body_schema(body, category):
     return {'encoding': encoding, 'schema': safe_schema(value)}
 
 
-def has_synthetic_marker(body):
-    # Match only this fixture's fixed marker, never output any decoded content.
-    try:
-        encoded = bytearray(body)
-        third = len(encoded) // 3
-        for i in range(third):
-            encoded[i], encoded[len(encoded) - third + i] = encoded[len(encoded) - third + i], encoded[i]
-        decoded = base64.b64decode(bytes(encoded).translate(bytes.maketrans(BODY_ALPHABET, STANDARD_ALPHABET)), validate=True)
-        return b'QODER_SYNTHETIC_CAPTURE_MARKER_8274' in decoded
-    except ValueError:
-        return False
-
-
-def synthetic_utility_request(body):
+def inference_flags(body):
+    # Never persist decoded content. A marker in an auxiliary request is not a tool turn.
     try:
         encoded = bytearray(body)
         third = len(encoded) // 3
@@ -283,9 +271,11 @@ def synthetic_utility_request(body):
             encoded[i], encoded[len(encoded) - third + i] = encoded[len(encoded) - third + i], encoded[i]
         decoded = base64.b64decode(bytes(encoded).translate(bytes.maketrans(BODY_ALPHABET, STANDARD_ALPHABET)), validate=True)
         data = json.loads(decoded)
-        return isinstance(data, dict) and isinstance(data.get('tools'), list) and not data['tools']
+        marker = b'QODER_SYNTHETIC_CAPTURE_MARKER_8274' in decoded
+        tools = data.get('tools') if isinstance(data, dict) else None
+        return marker, isinstance(tools, list) and bool(tools), tools == []
     except (ValueError, UnicodeDecodeError):
-        return False
+        return False, False, False
 
 
 def inside(args):
@@ -296,15 +286,17 @@ def inside(args):
     root = Path(os.environ['QODER_CAPTURE_ROOT'])
     home = root / 'home'
     home.mkdir(mode=0o700)
-    (home / 'capture.txt').write_text('Synthetic local capture fixture.\n')
+    (home / 'a.txt').write_text('alpha')
+    (home / 'b.txt').write_text('beta')
     if args.executable:
         with open(args.executable, 'rb') as cli_file:
             digest = hashlib.file_digest(cli_file, 'sha256').hexdigest()
-        known = {('cn', '1.1.112'): '2ec93f2075e88c4fb8f03db4075c434db8bc7abbc13515f6ac206d05c505f95f',
-                 ('global', '1.1.112'): 'b96f874a67b1cff696cbae9656b848598fbcb6d330ab08c7bdeeeedec54e72f4'}
+        known = {('cn', '1.2.6'): '0a0812f44826a1913c3ddfb6014e55282dc477a9b7ca243eac2216551a63d342',
+                 ('global', '1.2.6'): '19efd900abc4ba7fca43eecb0a0e1ce0b949f2957e0881994ececdb7b83622fd'}
         if known.get((args.site, args.version)) != digest:
             raise ValueError('native executable digest does not match verified official artifact')
         version_env = {'PATH': os.environ['PATH'], 'HOME': str(home), 'XDG_CONFIG_HOME': str(home / 'config'), 'XDG_CACHE_HOME': str(home / 'cache'), 'XDG_DATA_HOME': str(home / 'data')}
+        version_env.update(APPDATA=str(home), XDG_STATE_HOME=str(home / 'state'), TMPDIR=str(root))
         version = subprocess.run([args.executable, '--version'], cwd=home, env=version_env, check=True, capture_output=True, text=True).stdout.strip()
         if version != args.version:
             raise ValueError('executable version mismatch')
@@ -412,17 +404,16 @@ def inside(args):
                 body = read_request_body(stream, body, length, chunked)
                 path = parts[1].split('?', 1)[0]
                 category = next((name for fragment, name in [('/deviceToken/poll', 'device_poll'), ('/userinfo', 'userinfo'), ('/model/list', 'model_list'), ('agent_chat_generation', 'infer')] if fragment in path), 'other')
+                marker, has_tools, utility = inference_flags(body) if category == 'infer' else (False, False, False)
                 with lock:
                     turn = 0
-                    if category == 'infer' and len(body) > 30000:
-                        # Previous 1.1.75 PTY experiment used this size heuristic;
-                        # it is a candidate, not proof for future CLI versions.
+                    if marker and has_tools:
                         main_turns += 1
                         turn = main_turns
                     if trace_id:
                         trace_by_connection[connection_id] = trace_id
-                    safe_paths = {'/algo/api/v2/service/pro/sse/agent_chat_generation', '/api/v1/deviceToken/poll', '/api/v1/userinfo', '/api/v2/model/list'}
-                    observations.append({'connection_id': connection_id, 'origin': 'https://' + host if host != '<other>' else '<other>', 'path': path if path in safe_paths else '<other>', 'http_version': parts[2] if len(parts) == 3 and parts[2] in ('HTTP/1.0', 'HTTP/1.1') else '<other>', 'operation': category, 'synthetic_prompt_marker': category == 'infer' and has_synthetic_marker(body), 'large_body_heuristic': bool(turn), 'method': parts[0] if parts[0] in ('GET', 'POST') else 'other', 'client_hello': hello, 'headers': fields, 'body_bytes': len(body), 'body_sha256': hashlib.sha256(body).hexdigest(), 'body_schema': body_schema(body, category)})
+                    safe_paths = {'/algo/api/v2/service/pro/sse/agent_chat_generation', '/api/v1/deviceToken/poll', '/api/v1/userinfo', '/algo/api/v2/model/list'}
+                    observations.append({'connection_id': connection_id, 'origin': 'https://' + host if host != '<other>' else '<other>', 'path': path if path in safe_paths else '<other>', 'http_version': parts[2] if len(parts) == 3 and parts[2] in ('HTTP/1.0', 'HTTP/1.1') else '<other>', 'operation': category, 'synthetic_prompt_marker': marker, 'large_body_heuristic': category == 'infer' and len(body) > 30000, 'method': parts[0] if parts[0] in ('GET', 'POST') else 'other', 'client_hello': hello, 'headers': fields, 'body_bytes': len(body), 'body_sha256': hashlib.sha256(body).hexdigest(), 'body_schema': body_schema(body, category)})
                 payloads = {
                     'device_poll': {'token': token, 'user_id': uid, 'user_name': 'Synthetic', 'expires_in': 86400, **({} if args.no_refresh_fixture else {'refresh_token': 'synthetic-refresh', 'refresh_token_expires_in': 864000})},
                     'userinfo': {'id': uid, 'name': 'Synthetic'},
@@ -430,10 +421,16 @@ def inside(args):
                 }
                 if category == 'infer':
                     if turn == 1 and not args.no_refresh_fixture:
-                        chunk = {'id': 'synthetic-response', 'object': 'chat.completion.chunk', 'model': 'auto', 'choices': [{'index': 0, 'delta': {'role': 'assistant', 'tool_calls': [{'index': 0, 'id': 'synthetic-call', 'type': 'function', 'function': {'name': 'Read', 'arguments': json.dumps({'file_path': str(home / 'capture.txt')})}}]}, 'finish_reason': None}]}
+                        calls = [
+                            {'index': i, 'id': 'call_' + name, 'type': 'function',
+                             'function': {'name': 'Read', 'arguments': json.dumps({'file_path': str(home / (name + '.txt'))}, separators=(',', ':'))}}
+                            for i, name in enumerate(('a', 'b'))
+                        ]
+                        delta = {'role': 'assistant', 'reasoning_content': 'Need both files.', 'content': 'Checking.', 'tool_calls': calls}
+                        chunk = {'id': 'synthetic-response', 'object': 'chat.completion.chunk', 'model': 'auto', 'choices': [{'index': 0, 'delta': delta, 'finish_reason': None}]}
                         finish = {'id': 'synthetic-response', 'object': 'chat.completion.chunk', 'model': 'auto', 'choices': [{'index': 0, 'delta': {}, 'finish_reason': 'tool_calls'}]}
                         payload = ('data: ' + json.dumps(chunk, separators=(',', ':')) + '\n\ndata: ' + json.dumps(finish, separators=(',', ':')) + '\n\ndata: [DONE]\n\n').encode()
-                    elif args.no_refresh_fixture and synthetic_utility_request(body):
+                    elif utility:
                         content = 'Synthetic suggestion.' if model_key == 'lite' else json.dumps({'title': 'Synthetic title'})
                         chunk = {'id': 'synthetic', 'choices': [{'index': 0, 'delta': {'content': content}, 'finish_reason': 'stop'}]}
                         payload = ('data: ' + json.dumps(chunk, separators=(',', ':')) + '\n\ndata: [DONE]\n\n').encode()
@@ -468,6 +465,7 @@ def inside(args):
     server = threading.Thread(target=serve, daemon=True)
     server.start()
     env = {'PATH': os.environ['PATH'], 'HOME': str(home), 'XDG_CONFIG_HOME': str(home / 'config'), 'XDG_CACHE_HOME': str(home / 'cache'), 'XDG_DATA_HOME': str(home / 'data'), 'LANG': 'C.UTF-8', 'TERM': 'xterm-256color', 'NODE_EXTRA_CA_CERTS': str(ca)}
+    env.update(APPDATA=str(home), XDG_STATE_HOME=str(home / 'state'), TMPDIR=str(root))
     if args.executable:
         runtime_probe = home / 'synthetic-runtime-probe.js'
         runtime_probe.write_text("require('node:fs').writeFileSync(process.env.QODER_SYNTHETIC_RUNTIME, JSON.stringify({bun: Bun.version, node: process.versions.node}), {mode: 0o600});\n")
@@ -578,7 +576,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     entry = parser.add_mutually_exclusive_group(required=True)
     entry.add_argument('--package', type=Path, help='extracted official npm package directory (Node entrypoint)')
-    entry.add_argument('--executable', type=Path, help='verified official native Linux amd64 1.1.112 executable')
+    entry.add_argument('--executable', type=Path, help='verified official native Linux amd64 1.2.6 executable')
     parser.add_argument('--site', choices=('cn', 'global'), help='required with --executable; selects the matching native artifact and auth directory')
     parser.add_argument('--version', required=True, help='expected official package or native executable version')
     parser.add_argument('--node', default=shutil.which('node'), help='Node executable for --package only')

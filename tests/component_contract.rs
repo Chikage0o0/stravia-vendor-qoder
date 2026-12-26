@@ -763,6 +763,10 @@ async fn regional_device_catalog_and_quota_contract() {
         assert_eq!(model.metadata["reasoning"], true);
         assert_eq!(model.metadata["limit"]["input"], 32000);
         assert_eq!(model.metadata["limit"]["output"], 4096);
+        assert_eq!(
+            local.requests.lock().last().unwrap().url,
+            format!("{}/algo/api/v2/model/list", region.infer)
+        );
         verify_signed(
             local.requests.lock().last().unwrap(),
             region.infer,
@@ -1124,7 +1128,7 @@ async fn official_cli_parallel_history_contract() {
         );
         let requests = local.requests.lock();
         let request = requests.last().unwrap();
-        // Official CN/global standalone 1.1.112, Bun 1.4.4 main request.
+        // Official CN/global standalone 1.2.6, Bun 1.4.4 main request.
         // Optional tracing, model and identity fields depend on operation context.
         let captured_names = [
             "Accept",
@@ -1176,7 +1180,7 @@ async fn official_cli_parallel_history_contract() {
             request.headers.get("User-Agent"),
             Some(b"Bun/1.4.4".as_slice())
         );
-        assert_eq!(header(request, "Cosy-Version"), "1.1.112");
+        assert_eq!(header(request, "Cosy-Version"), "1.2.6");
         assert_eq!(
             request.headers.get("X-Qoder-Region"),
             (region.channel == "global").then_some(b"2".as_slice())
@@ -1221,8 +1225,16 @@ async fn official_cli_parallel_history_contract() {
         // the older isolated-function fixture did not construct that lifecycle.
         assert_eq!(business["model_key"], "qfmodel");
         oracle["business"]["model_key"] = json!("qfmodel");
-        // The fixture records historical CLI wire behavior, not today's client identity.
-        oracle["business"]["version"] = business["version"].clone();
+        // 保留旧合成样本的反序和错误结果；1.2.6 的用户正文为块数组，调用无 index。
+        for i in [1, 5] {
+            let user = &mut oracle["messages"][i];
+            user["content"] = user.as_object_mut().unwrap().remove("contents").unwrap();
+        }
+        for call in oracle["messages"][2]["tool_calls"].as_array_mut().unwrap() {
+            call.as_object_mut().unwrap().remove("index");
+        }
+        oracle["parameters"]["context_length"] = json!(200000);
+        oracle["business"]["version"] = json!("1.2.6");
         oracle["business"]["id"] = business["id"].clone();
         oracle["business"]["begin_at"] = business["begin_at"].clone();
         oracle["session_id"] = json!(NATIVE_SESSION_ID);
@@ -1442,9 +1454,9 @@ async fn official_cli_ignores_non_cli_request_fields_contract() {
                 "unexpected function {field}"
             );
         }
-        assert_eq!(body["messages"][0]["content"], "你好");
+        assert!(body["messages"][0].get("contents").is_none());
         assert_eq!(
-            body["messages"][0]["contents"],
+            body["messages"][0]["content"],
             json!([{"type":"text","text":"你好","cache_control":{"type":"ephemeral"}}]),
             "canonical cache settings must use the CLI shape, without TTL or priority fields"
         );
@@ -1580,7 +1592,7 @@ async fn official_cli_cache_boundaries_and_chain_identity_contract() {
     mark_response_history(&mut response_boundaries.items[..2], "synthetic-response-1");
     mark_response_history(&mut response_boundaries.items[2..3], "synthetic-response-2");
     let expected_call = json!([{
-        "id":"call_boundary","type":"function","index":0,
+        "id":"call_boundary","type":"function",
         "function":{"name":"weather","arguments":"{\"city\":\"杭州\"}"}
     }]);
     let cases = [
@@ -1588,46 +1600,46 @@ async fn official_cli_cache_boundaries_and_chain_identity_contract() {
             "tool-only tail does not mark previous messages",
             excluded,
             json!([
-                {"role":"assistant","content":"prior","contents":[{"type":"text","text":"prior"}],"tool_calls":expected_call},
-                {"role":"tool","tool_call_id":"call_boundary","content":"result"}
+                {"role":"assistant","content":"prior","tool_calls":expected_call},
+                {"role":"tool","tool_call_id":"call_boundary","content":"result","cache_control":{"type":"ephemeral"}}
             ]),
         ),
         (
             "assistant text before excluded tool use is marked",
             assistant_tail,
             json!([
-                {"role":"user","content":"你好","contents":[{"type":"text","text":"你好"}]},
-                {"role":"assistant","content":"prior","contents":[{"type":"text","text":"prior","cache_control":{"type":"ephemeral"}}],"tool_calls":expected_call}
+                {"role":"user","content":[{"type":"text","text":"你好"}]},
+                {"role":"assistant","content":"prior","cache_control":{"type":"ephemeral"},"tool_calls":expected_call}
             ]),
         ),
         (
-            "image breakpoint is omitted without marking earlier text",
+            "image breakpoint is retained without marking earlier text",
             image_tail,
             json!([{
                 "role":"user",
-                "content":[{"type":"text","text":"before image"},{"type":"image_url","image_url":{"url":"https://example.invalid/image.png"}}],
-                "contents":[{"type":"text","text":"before image"},{"type":"image_url","image_url":{"url":"https://example.invalid/image.png"}}]
+                "content":[{"type":"text","text":"before image"},{"type":"image_url","image_url":{"url":"https://example.invalid/image.png"},"cache_control":{"type":"ephemeral"}}],
+                "contents":[{"type":"text","text":"before image"},{"type":"image_url","image_url":{"url":"https://example.invalid/image.png"},"cache_control":{"type":"ephemeral"}}]
             }]),
         ),
         (
             "empty breakpoint is omitted without marking earlier text",
             empty_tail,
-            json!([{"role":"user","content":"before empty","contents":[{"type":"text","text":"before empty"}]}]),
+            json!([{"role":"user","content":[{"type":"text","text":"before empty"}]}]),
         ),
         (
             "response boundaries separate turns without splitting one response",
             response_boundaries,
             json!([
-                {"role":"assistant","content":"first response","contents":[{"type":"text","text":"first "},{"type":"text","text":"response"}]},
-                {"role":"assistant","content":"second response","contents":[{"type":"text","text":"second response"}]},
-                {"role":"assistant","content":"client message","contents":[{"type":"text","text":"client message"}]},
-                {"role":"user","content":"continue","contents":[{"type":"text","text":"continue","cache_control":{"type":"ephemeral"}}]}
+                {"role":"assistant","content":"first response"},
+                {"role":"assistant","content":"second response"},
+                {"role":"assistant","content":"client message"},
+                {"role":"user","content":[{"type":"text","text":"continue","cache_control":{"type":"ephemeral"}}]}
             ]),
         ),
         (
             "normal user text is normalized before automatic cache selection",
             request(),
-            json!([{"role":"user","content":"你好","contents":[{"type":"text","text":"你好","cache_control":{"type":"ephemeral"}}]}]),
+            json!([{"role":"user","content":[{"type":"text","text":"你好","cache_control":{"type":"ephemeral"}}]}]),
         ),
     ];
     let mut previous_ids: Option<(Value, Value)> = None;
@@ -1709,9 +1721,9 @@ async fn responses_items_preserve_native_assistant_turns() {
     let runtime = VendorRuntime::new().unwrap();
     let plugin = runtime.load(&artifact()).await.unwrap();
     let endpoint = common::endpoint("open-responses").unwrap();
-    // 官方 1.1.75 完整正常链对同轮 thinking/text/并行 tool_use 的独立执行结果。
+    // 官方 1.2.6 实际回传的并行 Read 与推理块，路径已脱敏。
     let expected: Value = serde_json::from_str(include_str!(
-        "fixtures/qoder_cli_1_1_75_reasoning_tools.json"
+        "fixtures/qoder_cli_1_2_6_reasoning_tools.json"
     ))
     .unwrap();
     for region in REGIONS {
@@ -1753,8 +1765,8 @@ async fn responses_items_preserve_native_assistant_turns() {
                     {"role":"user","content":"Read both files."},
                     {"type":"reasoning","summary":[{"type":"summary_text","text":"Need both files."}]},
                     {"type":"message","role":"assistant","content":[{"type":"output_text","text":"Checking."}]},
-                    {"type":"function_call","call_id":"call_a","name":"echo","arguments":"{\"value\":\"alpha\"}"},
-                    {"type":"function_call","call_id":"call_b","name":"echo","arguments":"{\"value\":\"beta\"}"},
+                    {"type":"function_call","call_id":"call_a","name":"Read","arguments":"{\"file_path\":\"<workspace>/a.txt\"}"},
+                    {"type":"function_call","call_id":"call_b","name":"Read","arguments":"{\"file_path\":\"<workspace>/b.txt\"}"},
                     {"type":"function_call_output","call_id":"call_b","output":"beta"},
                     {"type":"function_call_output","call_id":"call_a","output":"alpha"},
                     {"role":"user","content":"Continue."},
@@ -1959,9 +1971,9 @@ async fn native_enveloped_stream_completion_and_failure_contract() {
                 .iter()
                 .find(|message| message["role"] == "user")
                 .unwrap();
-            assert_eq!(user["content"], "你好");
+            assert_eq!(user["content"][0]["text"], "你好");
             assert_eq!(
-                user["contents"][0]["cache_control"],
+                user["content"][0]["cache_control"],
                 json!({"type":"ephemeral"}),
                 "the CLI marks the last eligible block even without an explicit input cache hint"
             );

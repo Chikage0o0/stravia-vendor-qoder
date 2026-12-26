@@ -65,7 +65,7 @@ pub(crate) fn discover(
             region,
             &identity,
             "GET",
-            "/api/v2/model/list?Encode=1",
+            "/api/v2/model/list",
             &[],
             None,
             None,
@@ -132,17 +132,38 @@ fn parse_models(rows: &[Value], source: &str) -> Result<DiscoverResponse, Plugin
         }
         // 目录展示与推理白名单使用同一组规范档位，包括嵌套 thinking_config。
         let (efforts, default) = reasoning(row);
+        let supports_reasoning = row.get("is_reasoning").and_then(Value::as_bool);
+        let inferred_reasoning = efforts
+            .as_ref()
+            .is_some_and(|levels| levels.iter().any(|level| level != "none"));
+        if inferred_reasoning {
+            config["is_reasoning"] = json!(true);
+        }
         if let Some(values) = &efforts {
             config["efforts"] = json!(values);
         }
         if let Some(value) = &default {
             config["default_effort"] = json!(value);
         }
-        for field in ["max_input_tokens", "max_output_tokens"] {
-            if let Some(value) = row.get(field).and_then(Value::as_u64) {
-                config[field] = json!(value);
-            }
+        let default_window = row
+            .get("default_context_window")
+            .and_then(Value::as_u64)
+            .filter(|n| *n > 0)
+            .or_else(|| {
+                row.get("context_config")?
+                    .as_object()?
+                    .values()
+                    .filter(|tier| truth(tier.get("is_default")))
+                    .filter_map(|tier| tier.get("token_count")?.as_u64().filter(|n| *n > 0))
+                    .min()
+            });
+        if let Some(window) = default_window {
+            config["default_context_window"] = json!(window);
         }
+        if let Some(limit) = row.get("max_output_tokens").and_then(Value::as_u64) {
+            config["max_output_tokens"] = json!(limit);
+        }
+        let config_reasoning = config["is_reasoning"].clone();
         let mut metadata = BTreeMap::from([
             ("qoder_catalog_source".into(), json!(source)),
             ("qoder_source".into(), json!(model_source)),
@@ -156,8 +177,8 @@ fn parse_models(rows: &[Value], source: &str) -> Result<DiscoverResponse, Plugin
         {
             metadata.insert("tool_call".into(), json!(true));
         }
-        if let Some(reasoning) = row.get("is_reasoning").and_then(Value::as_bool) {
-            metadata.insert("reasoning".into(), json!(reasoning));
+        if inferred_reasoning || supports_reasoning.is_some() {
+            metadata.insert("reasoning".into(), config_reasoning);
         }
         if let Some(images) = row.get("is_vl").and_then(Value::as_bool) {
             metadata.insert("modalities".into(),json!({"input":if images {vec!["text","image"]} else {vec!["text"]},"output":["text"]}));
@@ -321,6 +342,22 @@ mod tests {
         }
     }
     #[test]
+    fn catalog_default_context_selects_the_explicit_window_before_tiers() {
+        let tiers = json!({"short":{"is_default":true,"token_count":96000}});
+        let rows = [
+            json!({"key":"tier","context_config":tiers}),
+            json!({"key":"explicit","context_config":tiers,"default_context_window":128000}),
+        ];
+        let catalog = parse_models(&rows, "account-catalog").unwrap();
+        for (model, window) in catalog.models.iter().zip([96000, 128000]) {
+            assert_eq!(
+                model.metadata["qoder_model_config"]["default_context_window"],
+                window
+            );
+        }
+    }
+
+    #[test]
     fn official_thinking_map_controls_off_and_default() {
         let row = json!({"key":"test","thinking_config":{"enabled":{"efforts":{"low":{"is_default":false},"medium":{"is_default":true},"high":{"is_default":false}}},"disabled":{"is_default":false}}});
         let page = parse_models(&[row], "account-catalog").unwrap();
@@ -331,6 +368,8 @@ mod tests {
                 .unwrap()
                 .contains(&json!("none"))
         );
+        assert_eq!(metadata["reasoning"], true);
+        assert_eq!(metadata["qoder_model_config"]["is_reasoning"], true);
         assert_eq!(metadata["reasoning_default_effort"], "medium");
         assert_eq!(
             metadata["qoder_model_config"]["efforts"],

@@ -1,0 +1,32 @@
+{
+  "role": "assistant",
+  "content": "Checking.",
+  "reasoning_content": "Need both files.",
+  "reasoning_item": {
+    "type": "reasoning",
+    "summary": [
+      {
+        "type": "summary_text",
+        "text": "Need both files."
+      }
+    ]
+  },
+  "tool_calls": [
+    {
+      "id": "call_a",
+      "type": "function",
+      "function": {
+        "name": "Read",
+        "arguments": "{\"file_path\":\"<workspace>/a.txt\"}"
+      }
+    },
+    {
+      "id": "call_b",
+      "type": "function",
+      "function": {
+        "name": "Read",
+        "arguments": "{\"file_path\":\"<workspace>/b.txt\"}"
+      }
+    }
+  ]
+}

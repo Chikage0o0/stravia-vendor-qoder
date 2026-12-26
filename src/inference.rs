@@ -278,7 +278,7 @@ fn project_request(request: &AiRequest, supports_vision: bool) -> Result<Value, 
                     && let Some(part) = contents.last_mut()
                     && let Some(Value::String(text)) = part.get_mut("text")
                 {
-                    // yco/DVl 在两个连续 text 边界多插入一个换行，hVl 再以换行连接。
+                    // 连续用户消息在文本块边界插入换行。
                     text.push('\n');
                 }
             }
@@ -325,8 +325,7 @@ fn project_request(request: &AiRequest, supports_vision: bool) -> Result<Value, 
                                     // IVl 只投影 text/thinking/redacted_thinking/tool_use。
                                     continue;
                                 }
-                                // vVl 在 HYi 前降级不支持的格式；普通 image 的缓存字段
-                                // 则在 hVl/wco 重建 image_url 时丢弃。
+                                // 1.2.6 的 wI 在图片和降级文本上都保留缓存标记。
                                 if let Some(part) = remote_image(
                                     source,
                                     supports_vision,
@@ -347,7 +346,7 @@ fn project_request(request: &AiRequest, supports_vision: bool) -> Result<Value, 
                                     serde_json::to_string(input)
                                         .map_err(|_| unsupported_request())?
                                 };
-                                calls.push(json!({"id":id,"type":"function","index":calls.len(),"function":{"name":name,"arguments":arguments}}));
+                                calls.push(json!({"id":id,"type":"function","function":{"name":name,"arguments":arguments}}));
                             }
                             ContentBlock::ToolResult {
                                 tool_use_id,
@@ -432,7 +431,7 @@ fn project_request(request: &AiRequest, supports_vision: bool) -> Result<Value, 
                         .iter()
                         .any(|existing| existing["id"].as_str() == Some(call.id.as_str()))
                     {
-                        calls.push(json!({"id":call.id,"type":"function","index":calls.len(),"function":{"name":call.name,"arguments":call.arguments}}));
+                        calls.push(json!({"id":call.id,"type":"function","function":{"name":call.name,"arguments":call.arguments}}));
                     }
                 }
             }
@@ -440,31 +439,17 @@ fn project_request(request: &AiRequest, supports_vision: bool) -> Result<Value, 
                 row["tool_call_id"] = json!(id);
             }
         }
-        row["content"] = if (matches!(first.role, Role::System | Role::Developer)
-            && matches!(&first.content, MessageContent::Blocks(_)))
-            || contents.iter().any(|part| part["type"] == "image_url")
-        {
-            json!(contents)
-        } else if !contents.is_empty() {
-            let mut joined = String::new();
-            let mut first_text = true;
-            for value in contents
-                .iter()
-                .filter_map(|part| part.get("text").and_then(Value::as_str))
-            {
-                if !first_text && first.role == Role::User {
-                    joined.push('\n');
-                }
-                joined.push_str(value);
-                first_text = false;
+        // 1.2.6 的 wI 保留用户块；MG 拼合助手文本并把缓存控制提升到消息层。
+        row["content"] = if first.role == Role::Assistant {
+            if let Some(cache) = contents.iter().rev().find_map(|p| p.get("cache_control")) {
+                row["cache_control"] = cache.clone();
             }
-            json!(joined)
+            json!(text.concat())
+        } else if !contents.is_empty() {
+            json!(contents)
         } else {
-            json!(text.join(if first.role == Role::User { "\n" } else { "" }))
+            json!(text.concat())
         };
-        if !contents.is_empty() {
-            row["contents"] = json!(contents);
-        }
         if !reasoning_text.is_empty() {
             if row.get("reasoning_item").is_none() {
                 row["reasoning_item"] = json!({"type":"reasoning","summary":[{"type":"summary_text","text":reasoning_text}]});
@@ -557,21 +542,19 @@ fn remote_image(
         }
         _ => return Err(unsupported_request()),
     };
-    if let Some(media_type) = unsupported {
-        let mut part = json!({"type":"text","text":format!(
+    let mut part = if let Some(media_type) = unsupported {
+        json!({"type":"text","text":format!(
             "[Unsupported image omitted: {media_type}. Supported formats are PNG, JPEG, GIF, and WebP.]"
-        )});
-        if cache_breakpoint {
-            part["cache_control"] = json!({"type":"ephemeral"});
-        }
-        return Ok(Some(part));
+        )})
+    } else if !supports_vision {
+        json!({"type":"text","text":"[Image omitted: the current model does not support image input. Ask the user to switch to a vision-capable model if the image content is needed.]"})
+    } else {
+        json!({"type":"image_url","image_url":{"url":url}})
+    };
+    if cache_breakpoint {
+        part["cache_control"] = json!({"type":"ephemeral"});
     }
-    if !supports_vision {
-        return Ok(Some(
-            json!({"type":"text","text":"[Image omitted: the current model does not support image input. Ask the user to switch to a vision-capable model if the image content is needed.]"}),
-        ));
-    }
-    Ok(Some(json!({"type":"image_url","image_url":{"url":url}})))
+    Ok(Some(part))
 }
 
 fn remote_result(
@@ -689,7 +672,7 @@ fn native_max_tokens(value: Option<&Value>) -> u64 {
     number
         .filter(|value| value.fract() == 0.0 && *value > 0.0 && *value <= 9_007_199_254_740_991.0)
         .map(|value| value as u64)
-        .unwrap_or(32_000)
+        .unwrap_or(64_000)
 }
 
 fn build_body(
@@ -721,16 +704,13 @@ fn build_body(
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let requested_effort = parameters.remove("qoder_reasoning_effort");
     let mut messages = parameters.remove("messages").unwrap_or_else(|| json!([]));
-    if !messages.is_array() {
-        return Err(common::plugin_error(
-            ErrorKind::Invalid,
-            "invalid Qoder message history",
-        ));
-    }
+    let rows = messages
+        .as_array_mut()
+        .ok_or_else(|| common::plugin_error(ErrorKind::Invalid, "invalid Qoder message history"))?;
     let tools = parameters.remove("tools").unwrap_or_else(|| json!([]));
     let mut system = parameters.remove("system").unwrap_or_else(|| json!([]));
-    if let Some(rows) = messages.as_array_mut() {
-        // S8e 单独接收 system，并在历史开头插入一条同内容消息。
+    {
+        // system 同时作为独立字段和历史开头的消息。
         // canonical 中其他不同的 system/developer 内容也必须保留。
         let mut blocks = match &system {
             Value::Array(blocks) => blocks.clone(),
@@ -762,16 +742,25 @@ fn build_body(
         });
         system = Value::Array(blocks);
         for row in rows.iter_mut() {
-            project_remote_message(row)?;
+            if !row.is_object() {
+                return Err(common::plugin_error(
+                    ErrorKind::Invalid,
+                    "invalid Qoder message",
+                ));
+            }
+            if row["content"]
+                .as_array()
+                .is_some_and(|parts| parts.iter().any(|part| part["type"] == "image_url"))
+            {
+                row["contents"] = row["content"].clone();
+            }
         }
         if system.as_array().is_some_and(|blocks| !blocks.is_empty()) {
             rows.insert(0, json!({"role":"system","content":system}));
         }
     }
-    if parameters.get("preserve_thinking").and_then(Value::as_bool) == Some(false)
-        && let Some(rows) = messages.as_array_mut()
-    {
-        for row in rows {
+    if parameters.get("preserve_thinking").and_then(Value::as_bool) == Some(false) {
+        for row in rows.iter_mut() {
             if let Some(row) = row.as_object_mut() {
                 row.remove("reasoning_content");
                 row.remove("reasoning_content_signature");
@@ -845,12 +834,21 @@ fn build_body(
     {
         object.insert("custom_provider_adapter".into(), adapter.clone());
     }
-    let limit = native_max_tokens(
-        parameters
-            .get("max_tokens")
-            .or_else(|| catalog.and_then(|row| row.get("max_output_tokens"))),
-    );
+    // 普通 assistant 目录中的 max_output_tokens 是展示上限，不是 CLI 请求默认值。
+    let limit = native_max_tokens(parameters.get("max_tokens"));
     parameters.insert("max_tokens".into(), json!(limit));
+    if let Some(window) = catalog.and_then(|model| {
+        ["default_context_window", "max_input_tokens"]
+            .iter()
+            .find_map(|key| {
+                model
+                    .get(*key)?
+                    .as_u64()
+                    .filter(|value| (1..=9_007_199_254_740_991).contains(value))
+            })
+    }) {
+        parameters.insert("context_length".into(), json!(window));
+    }
     let selected_effort = requested_effort
         .as_ref()
         .or_else(|| catalog.and_then(|row| row.get("default_effort")))
@@ -887,17 +885,25 @@ fn build_body(
     let reasoning = object.get("is_reasoning").and_then(Value::as_bool) == Some(true)
         && parameters.get("enable_thinking").and_then(Value::as_bool) != Some(false);
     object.insert("is_reasoning".into(), json!(reasoning));
-    let prompt = messages
-        .as_array()
-        .and_then(|messages| {
-            messages.iter().rev().find(|m| {
-                m.get("role").and_then(Value::as_str) == Some("user")
-                    && m.get("content").is_some_and(Value::is_string)
-            })
+    let processing = if let Some(last) = rows.last_mut().filter(|m| m["role"] == "tool") {
+        last["cache_control"] = json!({"type":"ephemeral"});
+        true
+    } else {
+        false
+    };
+    let prompt = rows
+        .iter()
+        .rev()
+        .find(|m| m["role"] == "user")
+        .map(|m| match &m["content"] {
+            Value::String(text) => text.clone(),
+            Value::Array(parts) => parts
+                .iter()
+                .filter_map(|part| part["text"].as_str())
+                .collect(),
+            _ => String::new(),
         })
-        .and_then(|m| m.get("content"))
-        .and_then(Value::as_str)
-        .unwrap_or("");
+        .unwrap_or_default();
     // request_id 与 chat_record_id 每个模型请求新建；请求组由可信宿主提示 ID 派生。
     // 独立调用构造器而没有该内部字段时，按 CLI 语义新建请求组。
     let id = uuid::Uuid::new_v4().to_string();
@@ -921,81 +927,11 @@ fn build_body(
         "business": {
             "product": "cli", "version": protocol::CLI_VERSION, "type": "agent",
             "id": &request_set_id, "name": &prompt[..name_end], "model_key": model,
-            "begin_at": chrono::Utc::now().timestamp_millis(), "stage": "start"
+            "begin_at": chrono::Utc::now().timestamp_millis(), "stage": if processing {"processing"} else {"start"}
         },
         "system": system, "messages": messages, "tools": tools,
         "parameters": parameters
     }))
-}
-
-fn project_remote_message(message: &mut Value) -> Result<(), PluginError> {
-    let row = message
-        .as_object_mut()
-        .ok_or_else(|| common::plugin_error(ErrorKind::Invalid, "invalid Qoder message"))?;
-    let is_user = row.get("role").and_then(Value::as_str) == Some("user");
-    let is_assistant = row.get("role").and_then(Value::as_str) == Some("assistant");
-    match row.get("role").and_then(Value::as_str) {
-        Some("user" | "assistant") => {
-            if let Some(content) = row.get("content") {
-                let contents = match content {
-                    Value::String(text) if is_assistant && text.is_empty() => Vec::new(),
-                    Value::String(text) => vec![json!({"type":"text","text":text})],
-                    Value::Array(parts) => parts.clone(),
-                    Value::Null => Vec::new(),
-                    _ => {
-                        return Err(common::plugin_error(
-                            ErrorKind::Invalid,
-                            "invalid Qoder message content",
-                        ));
-                    }
-                };
-                if contents
-                    .iter()
-                    .all(|part| part.get("type").and_then(Value::as_str) == Some("text"))
-                    && row.get("content").is_some_and(Value::is_array)
-                {
-                    let text = contents
-                        .iter()
-                        .filter_map(|part| part.get("text").and_then(Value::as_str))
-                        .collect::<Vec<_>>()
-                        .join(if is_user { "\n" } else { "" });
-                    row.insert("content".into(), json!(text));
-                }
-                if is_user || !contents.is_empty() {
-                    row.entry("contents".to_owned())
-                        .or_insert(Value::Array(contents));
-                }
-            }
-            if let Some(calls) = row.get_mut("tool_calls").and_then(Value::as_array_mut) {
-                for (index, call) in calls.iter_mut().enumerate() {
-                    if let Some(call) = call.as_object_mut() {
-                        call.insert("index".into(), json!(index));
-                    }
-                }
-            }
-        }
-        Some("tool") => {
-            // vWc 在兼容 OpenAI 的 content 之外保留多模态 contents。
-            if let Some(Value::Array(parts)) = row.get("content").cloned() {
-                if parts
-                    .iter()
-                    .all(|part| part.get("type").and_then(Value::as_str) == Some("text"))
-                {
-                    let text = parts
-                        .iter()
-                        .filter_map(|part| part.get("text").and_then(Value::as_str))
-                        .collect::<Vec<_>>()
-                        .join("");
-                    row.insert("content".into(), json!(text));
-                } else {
-                    row.entry("contents".to_owned())
-                        .or_insert(Value::Array(parts));
-                }
-            }
-        }
-        _ => {}
-    }
-    Ok(())
 }
 
 fn stream_error() -> PluginError {
@@ -1444,8 +1380,7 @@ mod tests {
         assert_eq!(
             body["messages"],
             json!([{
-                "role":"user","content":"hello",
-                "contents":[{"type":"text","text":"hello","cache_control":{"type":"ephemeral"}}]
+                "role":"user","content":[{"type":"text","text":"hello","cache_control":{"type":"ephemeral"}}]
             }])
         );
         assert_eq!(
@@ -1460,11 +1395,11 @@ mod tests {
         assert_eq!(
             remote_image(&png, true, true).unwrap(),
             Some(json!({
-                "type":"image_url","image_url":{"url":"https://example.invalid/image.png"}
+                "type":"image_url","image_url":{"url":"https://example.invalid/image.png"},"cache_control":{"type":"ephemeral"}
             }))
         );
         let no_vision = remote_image(&png, false, true).unwrap().unwrap();
-        assert!(no_vision.get("cache_control").is_none());
+        assert_eq!(no_vision["cache_control"], json!({"type":"ephemeral"}));
         let svg = MediaSource::Url("https://example.invalid/image.svg?synthetic=1".into());
         let omitted = remote_image(&svg, true, true).unwrap().unwrap();
         assert_eq!(omitted["type"], "text");
@@ -1485,12 +1420,66 @@ mod tests {
     }
 
     #[test]
+    fn captured_parallel_read_continuation_and_rewind() {
+        let expected: Value = serde_json::from_str(include_str!(
+            "../tests/fixtures/qoder_cli_1_2_6_parallel_tools.json"
+        ))
+        .unwrap();
+        let cases: Value = serde_json::from_str(include_str!(
+            "../tests/fixtures/qoder_cli_1_2_6_body_cases.json"
+        ))
+        .unwrap();
+        let endpoint = common::endpoint("open-responses").unwrap();
+        let transform = ProtocolTransform::global()
+            .bind(endpoint, endpoint)
+            .unwrap();
+        let project = |input: Value| {
+            let request = transform
+                .decode_request(json!({"model":"auto", "input":input}))
+                .unwrap();
+            build_body(
+                project_request(&request, false).unwrap(),
+                "auto",
+                "system",
+                "session",
+                Region::Cn,
+                Some(&json!({"max_output_tokens":8192,"max_input_tokens":128000})),
+            )
+            .unwrap()
+        };
+        let continued = project(json!([
+            {"role":"user","content":"Read both files."},
+            {"type":"reasoning","summary":[{"type":"summary_text","text":"Need both files."}]},
+            {"type":"message","role":"assistant","content":[{"type":"output_text","text":"Checking."}]},
+            {"type":"function_call","call_id":"call_a","name":"Read","arguments":"{\"file_path\":\"<workspace>/a.txt\"}"},
+            {"type":"function_call","call_id":"call_b","name":"Read","arguments":"{\"file_path\":\"<workspace>/b.txt\"}"},
+            {"type":"function_call_output","call_id":"call_a","output":"alpha"},
+            {"type":"function_call_output","call_id":"call_b","output":"beta"}
+        ]));
+        assert_eq!(
+            &continued["messages"].as_array().unwrap()[1..],
+            expected["messages"].as_array().unwrap()
+        );
+        assert_eq!(continued["business"]["stage"], expected["stage"]);
+        assert_eq!(continued["parameters"], expected["parameters"]);
+        assert_eq!(continued["chat_context"]["text"], "Read both files.");
+        // 回退后的历史由宿主裁剪，插件不得从先前推理补回工具或思考块。
+        let edited = project(json!([{"role":"user","content":"Edited."}]));
+        let rewind = &cases["cn_rewind_edit_first"][3];
+        assert_eq!(edited["business"]["stage"], rewind["stage"]);
+        assert_eq!(
+            edited["messages"],
+            json!([{"role":"user","content":[{"type":"text","text":"Edited.","cache_control":{"type":"ephemeral"}}]}])
+        );
+    }
+
+    #[test]
     fn native_token_limits_and_catalog_effort_follow_cli_rules() {
         for value in [json!("1e3"), json!("0x3e8"), json!(1000.0)] {
             assert_eq!(native_max_tokens(Some(&value)), 1000);
         }
         for value in [json!(0), json!(-1), json!(1.5), json!(""), json!(true)] {
-            assert_eq!(native_max_tokens(Some(&value)), 32_000);
+            assert_eq!(native_max_tokens(Some(&value)), 64_000);
         }
         let config =
             json!({"is_reasoning":true,"default_effort":"medium","efforts":["low","medium"]});
@@ -1505,7 +1494,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             body["parameters"],
-            json!({"max_tokens":32000,"reasoning_effort":"medium","enable_thinking":true})
+            json!({"max_tokens":64000,"reasoning_effort":"medium","enable_thinking":true})
         );
         let rejected = build_body(
             json!({"messages":[],"qoder_reasoning_effort":"high"}),
@@ -1516,7 +1505,7 @@ mod tests {
             Some(&config),
         )
         .unwrap();
-        assert_eq!(rejected["parameters"], json!({"max_tokens":32000}));
+        assert_eq!(rejected["parameters"], json!({"max_tokens":64000}));
         assert!(
             rejected["parameters"]
                 .get("qoder_reasoning_effort")
@@ -1538,7 +1527,7 @@ mod tests {
             Some(&config),
         )
         .unwrap();
-        assert_eq!(body["parameters"], json!({"max_tokens":32000}));
+        assert_eq!(body["parameters"], json!({"max_tokens":64000}));
         assert_eq!(body["model_config"]["is_reasoning"], json!(true));
     }
 
@@ -1598,7 +1587,7 @@ mod tests {
             let enabled = expected != "none";
             assert_eq!(
                 body["parameters"],
-                json!({"max_tokens":32000,"enable_thinking":enabled,"reasoning_effort":expected})
+                json!({"max_tokens":64000,"enable_thinking":enabled,"reasoning_effort":expected})
             );
             assert_eq!(body["model_config"]["is_reasoning"], enabled);
         }
@@ -1618,7 +1607,7 @@ mod tests {
             Some(&json!({"is_reasoning":true,"default_effort":"medium"})),
         )
         .unwrap();
-        assert_eq!(body["parameters"], json!({"max_tokens":32000}));
+        assert_eq!(body["parameters"], json!({"max_tokens":64000}));
     }
 
     #[test]

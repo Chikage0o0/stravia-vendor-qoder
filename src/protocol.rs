@@ -18,7 +18,7 @@ use zeroize::Zeroizing;
 
 use crate::Region;
 
-pub(crate) const CLI_VERSION: &str = "1.1.112";
+pub(crate) const CLI_VERSION: &str = "1.2.6";
 const MACHINE_OS_VALUES: [&str; 6] = [
     "x86_64_win32",
     "aarch64_win32",

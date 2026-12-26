@@ -1,0 +1,270 @@
+{
+  "global_continue_fork": [
+    {
+      "action": "initial",
+      "session_group": 0,
+      "prompt_group": 0,
+      "stage": "start",
+      "roles": [
+        "system",
+        "user"
+      ],
+      "reasoning_rows": 0
+    },
+    {
+      "action": "read_results",
+      "session_group": 0,
+      "prompt_group": 0,
+      "stage": "processing",
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "tool"
+      ],
+      "reasoning_rows": 1
+    },
+    {
+      "action": "second",
+      "session_group": 0,
+      "prompt_group": 1,
+      "stage": "start",
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "tool",
+        "assistant",
+        "user"
+      ],
+      "reasoning_rows": 1
+    },
+    {
+      "action": "continue",
+      "session_group": 0,
+      "prompt_group": 2,
+      "stage": "start",
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "tool",
+        "assistant",
+        "user",
+        "assistant",
+        "user"
+      ],
+      "reasoning_rows": 1
+    },
+    {
+      "action": "continue_fork",
+      "session_group": 1,
+      "prompt_group": 3,
+      "stage": "start",
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "tool",
+        "assistant",
+        "user",
+        "assistant",
+        "user",
+        "assistant",
+        "user"
+      ],
+      "reasoning_rows": 1
+    }
+  ],
+  "cn_rewind_edit_last": [
+    {
+      "action": "initial",
+      "session_group": 0,
+      "prompt_group": 0,
+      "stage": "start",
+      "roles": [
+        "system",
+        "user"
+      ],
+      "reasoning_rows": 0
+    },
+    {
+      "action": "read_results",
+      "session_group": 0,
+      "prompt_group": 0,
+      "stage": "processing",
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "tool"
+      ],
+      "reasoning_rows": 1
+    },
+    {
+      "action": "second",
+      "session_group": 0,
+      "prompt_group": 1,
+      "stage": "start",
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "tool",
+        "assistant",
+        "user"
+      ],
+      "reasoning_rows": 1
+    },
+    {
+      "action": "branch",
+      "session_group": 1,
+      "prompt_group": 2,
+      "stage": "start",
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "tool",
+        "assistant",
+        "user",
+        "assistant",
+        "user"
+      ],
+      "reasoning_rows": 1
+    },
+    {
+      "action": "rewind_edit_last",
+      "session_group": 1,
+      "prompt_group": 3,
+      "stage": "start",
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "tool",
+        "assistant",
+        "user",
+        "assistant",
+        "user"
+      ],
+      "reasoning_rows": 1
+    }
+  ],
+  "cn_rewind_edit_first": [
+    {
+      "action": "initial",
+      "session_group": 0,
+      "prompt_group": 0,
+      "stage": "start",
+      "roles": [
+        "system",
+        "user"
+      ],
+      "reasoning_rows": 0
+    },
+    {
+      "action": "read_results",
+      "session_group": 0,
+      "prompt_group": 0,
+      "stage": "processing",
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "tool"
+      ],
+      "reasoning_rows": 1
+    },
+    {
+      "action": "second",
+      "session_group": 0,
+      "prompt_group": 1,
+      "stage": "start",
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "tool",
+        "assistant",
+        "user"
+      ],
+      "reasoning_rows": 1
+    },
+    {
+      "action": "rewind_edit_first",
+      "session_group": 0,
+      "prompt_group": 2,
+      "stage": "start",
+      "roles": [
+        "system",
+        "user"
+      ],
+      "reasoning_rows": 0
+    }
+  ],
+  "global_rewind_edit_first": [
+    {
+      "action": "initial",
+      "session_group": 0,
+      "prompt_group": 0,
+      "stage": "start",
+      "roles": [
+        "system",
+        "user"
+      ],
+      "reasoning_rows": 0
+    },
+    {
+      "action": "read_results",
+      "session_group": 0,
+      "prompt_group": 0,
+      "stage": "processing",
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "tool"
+      ],
+      "reasoning_rows": 1
+    },
+    {
+      "action": "second",
+      "session_group": 0,
+      "prompt_group": 1,
+      "stage": "start",
+      "roles": [
+        "system",
+        "user",
+        "assistant",
+        "tool",
+        "tool",
+        "assistant",
+        "user"
+      ],
+      "reasoning_rows": 1
+    },
+    {
+      "action": "rewind_edit_first",
+      "session_group": 0,
+      "prompt_group": 2,
+      "stage": "start",
+      "roles": [
+        "system",
+        "user"
+      ],
+      "reasoning_rows": 0
+    }
+  ]
+}
